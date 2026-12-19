@@ -53,6 +53,12 @@ export function Navbar({ user }: { user: NavbarUser | null }) {
             Pricing
           </Link>
           <Link
+            href="/install"
+            className="hidden rounded-xl px-3 py-2 text-xs font-bold text-slate-300 transition hover:text-[#e5b454] md:inline-block sm:text-sm"
+          >
+            Install / QR
+          </Link>
+          <Link
             href="/create-church"
             className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#e5b454] to-[#d49a35] px-3.5 py-2 text-xs font-bold text-[#090b10] shadow-md shadow-[#e5b454]/15 transition hover:brightness-110 sm:text-sm"
           >

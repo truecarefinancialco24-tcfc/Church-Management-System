@@ -17,6 +17,7 @@ import { Navbar } from "@/components/Navbar";
 import { ChurchDirectoryClient } from "@/components/ChurchDirectoryClient";
 import { ChurchEmblem } from "@/components/ChurchEmblem";
 import { PricingSection } from "@/components/PricingSection";
+import { InstallShareSection } from "@/components/InstallShareSection";
 
 export const dynamic = "force-dynamic";
 
@@ -235,6 +236,9 @@ export default async function HomePage() {
 
         {/* Free Basic + Advance & Pro Pricing (Monthly & Yearly 30% OFF) */}
         <PricingSection />
+
+        {/* Scan QR Code, Install on Phone & Share ChurchOne */}
+        <InstallShareSection />
       </main>
 
       <footer className="border-t border-white/10 bg-[#0b0e15] py-6">
