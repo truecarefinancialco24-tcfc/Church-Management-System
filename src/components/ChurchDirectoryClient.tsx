@@ -57,14 +57,16 @@ export function ChurchDirectoryClient({ churches }: { churches: ChurchSummary[] 
 
       {filtered.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-white/15 bg-[#121620] p-10 text-center">
-          <p className="text-sm font-medium text-slate-300">
-            No churches matched &ldquo;{search}&rdquo;.
+          <p className="text-sm font-semibold text-slate-200">
+            {search.trim()
+              ? `No churches matched "${search}".`
+              : "No churches registered yet. Create the first church workspace on ChurchOne!"}
           </p>
           <Link
             href="/create-church"
-            className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-[#e5b454] px-4 py-2 text-xs font-bold text-[#090b10]"
+            className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#f0c76e] to-[#d49a35] px-5 py-2.5 text-xs font-extrabold text-[#090b10]"
           >
-            Register this Church on ChurchOne
+            Create Your Church Space (6 Months Free Basic)
           </Link>
         </div>
       ) : (

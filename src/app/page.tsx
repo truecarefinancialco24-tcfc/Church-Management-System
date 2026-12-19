@@ -90,10 +90,10 @@ export default async function HomePage() {
                   Create Your Church Space
                 </Link>
                 <Link
-                  href="/c/new-born-church"
+                  href="/install"
                   className="inline-flex w-full items-center justify-center gap-2 rounded-2xl border border-white/15 bg-[#141821] px-6 py-3.5 text-sm font-semibold text-white transition hover:border-[#e5b454]/50 hover:bg-[#1a202c] sm:w-auto"
                 >
-                  Preview Demo: New Born Church
+                  Install App &amp; Share QR
                   <ArrowRight className="h-4 w-4 text-[#e5b454]" />
                 </Link>
               </div>
