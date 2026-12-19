@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, verifyPassword } from "@/lib/auth";
+import { parseCustomModules } from "@/lib/custom-modules";
 import { SuperAdminClient } from "@/components/SuperAdminClient";
 
 export const dynamic = "force-dynamic";
@@ -14,8 +15,14 @@ export default async function SuperAdminPage() {
     redirect("/");
   }
 
-  const [churches, subscriptions, totalUsers, settings, adminAuthRecord] =
-    await Promise.all([
+  const [
+    churches,
+    subscriptions,
+    totalUsers,
+    settings,
+    adminAuthRecord,
+    featureRequests,
+  ] = await Promise.all([
       prisma.church.findMany({
         include: {
           _count: {
@@ -43,6 +50,15 @@ export default async function SuperAdminPage() {
         where: { id: user.id },
         select: { passwordHash: true },
       }),
+      prisma.featureRequest.findMany({
+        include: {
+          church: {
+            select: { id: true, name: true, slug: true, planTier: true },
+          },
+        },
+        orderBy: { createdAt: "desc" },
+        take: 100,
+      }),
     ]);
 
   const isUsingDefaultPassword = adminAuthRecord
@@ -64,6 +80,7 @@ export default async function SuperAdminPage() {
         billingCycle: c.billingCycle,
         planExpiresAt: c.planExpiresAt ? c.planExpiresAt.toISOString() : null,
         isVerified: c.isVerified,
+        customModules: parseCustomModules(c.customModules),
         memberCount: c._count.memberships,
         lifeGroupCount: c._count.lifeGroups,
         createdAt: c.createdAt.toISOString(),
@@ -98,6 +115,22 @@ export default async function SuperAdminPage() {
         bankAccountNumber: settings.bankAccountNumber,
         paymentInstructions: settings.paymentInstructions,
       }}
+      initialFeatureRequests={featureRequests.map((r) => ({
+        id: r.id,
+        churchId: r.churchId,
+        churchName: r.church.name,
+        churchSlug: r.church.slug,
+        churchPlanTier: r.church.planTier,
+        submittedByName: r.submittedByName,
+        title: r.title,
+        description: r.description,
+        category: r.category,
+        priority: r.priority,
+        budgetNote: r.budgetNote,
+        status: r.status,
+        adminReply: r.adminReply,
+        createdAt: r.createdAt.toISOString(),
+      }))}
     />
   );
 }

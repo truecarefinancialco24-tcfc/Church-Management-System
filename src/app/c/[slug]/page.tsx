@@ -10,6 +10,7 @@ import {
   getChurchBySlug,
   getChurchMembership,
 } from "@/lib/tenant";
+import { parseCustomModules } from "@/lib/custom-modules";
 import { ChurchPortalClient } from "@/components/ChurchPortalClient";
 
 export const dynamic = "force-dynamic";
@@ -27,6 +28,8 @@ export default async function ChurchPortalPage({
   const membership = user ? await getChurchMembership(church.id, user.id) : null;
   const seesAllPrivate = canViewPrivatePrayers(membership?.role);
   const isFinance = canManageFinance(membership?.role);
+  const isAdminLeader = canAccessAdmin(membership?.role);
+  const customModules = parseCustomModules(church.customModules);
 
   const [
     members,
@@ -43,6 +46,9 @@ export default async function ChurchPortalPage({
     devotionals,
     subscriptions,
     platformSettings,
+    sermons,
+    bookings,
+    featureRequests,
   ] = await Promise.all([
     prisma.churchMembership.findMany({
       where: { churchId: church.id },
@@ -161,6 +167,26 @@ export default async function ChurchPortalPage({
       update: {},
       create: { id: "default" },
     }),
+    customModules.sermonsHub
+      ? prisma.churchSermon.findMany({
+          where: { churchId: church.id },
+          orderBy: { preachedAt: "desc" },
+        })
+      : Promise.resolve([]),
+    customModules.pastoralBooking && user
+      ? prisma.pastoralBooking.findMany({
+          where: isAdminLeader
+            ? { churchId: church.id }
+            : { churchId: church.id, requesterName: user.fullName },
+          orderBy: { createdAt: "desc" },
+        })
+      : Promise.resolve([]),
+    isAdminLeader
+      ? prisma.featureRequest.findMany({
+          where: { churchId: church.id },
+          orderBy: { createdAt: "desc" },
+        })
+      : Promise.resolve([]),
   ]);
 
   const totalMap = new Map(fundTotals.map((t) => [t.fundId, t._sum.amount ?? 0]));
@@ -185,6 +211,7 @@ export default async function ChurchPortalPage({
         planTier: church.planTier,
         billingCycle: church.billingCycle,
         planExpiresAt: church.planExpiresAt ? church.planExpiresAt.toISOString() : null,
+        customModules,
       }}
       user={
         user ? { id: user.id, fullName: user.fullName, email: user.email } : null
@@ -359,6 +386,38 @@ export default async function ChurchPortalPage({
         bankAccountNumber: platformSettings.bankAccountNumber,
         paymentInstructions: platformSettings.paymentInstructions,
       }}
+      initialSermons={sermons.map((s) => ({
+        id: s.id,
+        title: s.title,
+        speaker: s.speaker,
+        series: s.series,
+        videoUrl: s.videoUrl,
+        notes: s.notes,
+        preachedAt: s.preachedAt,
+        createdAt: s.createdAt.toISOString(),
+      }))}
+      initialBookings={bookings.map((b) => ({
+        id: b.id,
+        requesterName: b.requesterName,
+        contactInfo: b.contactInfo,
+        bookingType: b.bookingType,
+        preferredDate: b.preferredDate,
+        notes: b.notes,
+        status: b.status,
+        createdAt: b.createdAt.toISOString(),
+      }))}
+      initialFeatureRequests={featureRequests.map((r) => ({
+        id: r.id,
+        submittedByName: r.submittedByName,
+        title: r.title,
+        description: r.description,
+        category: r.category,
+        priority: r.priority,
+        budgetNote: r.budgetNote,
+        status: r.status,
+        adminReply: r.adminReply,
+        createdAt: r.createdAt.toISOString(),
+      }))}
     />
   );
 }

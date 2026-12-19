@@ -14,17 +14,31 @@ import {
   ExternalLink,
   KeyRound,
   Loader2,
+  MessageSquarePlus,
   ShieldCheck,
+  Sparkles,
   TrendingUp,
   Users,
   XCircle,
 } from "lucide-react";
+import {
+  CUSTOM_MODULE_CATALOG,
+  CustomModuleKey,
+  CustomModulesConfig,
+  parseCustomModules,
+} from "@/lib/custom-modules";
 import { formatCurrency, formatDate, formatDateTime } from "@/lib/format";
 import { ChurchEmblem } from "./ChurchEmblem";
 import { ChangePasswordCard } from "./ChangePasswordCard";
 import { PlatformPaymentSettings } from "./church-app/types";
 
-type SuperTab = "approvals" | "churches" | "payments" | "revenue" | "security";
+type SuperTab =
+  | "approvals"
+  | "churches"
+  | "requests"
+  | "payments"
+  | "revenue"
+  | "security";
 
 interface SuperChurch {
   id: string;
@@ -36,8 +50,26 @@ interface SuperChurch {
   billingCycle: string;
   planExpiresAt: string | null;
   isVerified: boolean;
+  customModules: CustomModulesConfig;
   memberCount: number;
   lifeGroupCount: number;
+  createdAt: string;
+}
+
+interface SuperFeatureRequest {
+  id: string;
+  churchId: string;
+  churchName: string;
+  churchSlug: string;
+  churchPlanTier: string;
+  submittedByName: string;
+  title: string;
+  description: string;
+  category: string;
+  priority: string;
+  budgetNote: string | null;
+  status: string;
+  adminReply: string | null;
   createdAt: string;
 }
 
@@ -68,6 +100,7 @@ interface SuperAdminClientProps {
   initialChurches: SuperChurch[];
   initialSubscriptions: SuperSub[];
   initialSettings: PlatformPaymentSettings;
+  initialFeatureRequests: SuperFeatureRequest[];
 }
 
 export function SuperAdminClient({
@@ -77,12 +110,22 @@ export function SuperAdminClient({
   initialChurches,
   initialSubscriptions,
   initialSettings,
+  initialFeatureRequests,
 }: SuperAdminClientProps) {
   const [tab, setTab] = useState<SuperTab>("approvals");
   const [defaultPwWarning, setDefaultPwWarning] = useState(isUsingDefaultPassword);
   const [churches, setChurches] = useState(initialChurches);
   const [subs, setSubs] = useState(initialSubscriptions);
   const [settings, setSettings] = useState(initialSettings);
+  const [featureRequests, setFeatureRequests] = useState(initialFeatureRequests);
+  const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>(
+    Object.fromEntries(
+      initialFeatureRequests.map((r) => [r.id, r.adminReply ?? ""])
+    )
+  );
+  const [statusDrafts, setStatusDrafts] = useState<Record<string, string>>(
+    Object.fromEntries(initialFeatureRequests.map((r) => [r.id, r.status]))
+  );
 
   const [busyId, setBusyId] = useState<string | null>(null);
   const [savingSettings, setSavingSettings] = useState(false);
@@ -90,6 +133,7 @@ export function SuperAdminClient({
   const [error, setError] = useState<string | null>(null);
 
   const pendingSubs = subs.filter((s) => s.status === "PENDING");
+  const newRequestsCount = featureRequests.filter((r) => r.status === "NEW").length;
   const approvedRevenue = subs
     .filter((s) => s.status === "ACTIVE" || s.status === "SUPERSEDED")
     .reduce((acc, s) => acc + s.amount, 0);
@@ -172,7 +216,12 @@ export function SuperAdminClient({
 
   async function handleChurchPatch(
     churchId: string,
-    patch: { isVerified?: boolean; planTier?: string; billingCycle?: string }
+    patch: {
+      isVerified?: boolean;
+      planTier?: string;
+      billingCycle?: string;
+      customModules?: Partial<CustomModulesConfig>;
+    }
   ) {
     setBusyId(churchId);
     setError(null);
@@ -195,11 +244,50 @@ export function SuperAdminClient({
                   planTier: data.church.planTier,
                   billingCycle: data.church.billingCycle,
                   planExpiresAt: data.church.planExpiresAt,
+                  customModules: parseCustomModules(data.church.customModules),
                 }
               : c
           )
         );
         showNotice(`Updated ${data.church.name}.`);
+      }
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleSaveFeatureRequest(reqItem: SuperFeatureRequest) {
+    setBusyId(reqItem.id);
+    setError(null);
+    try {
+      const nextStatus = statusDrafts[reqItem.id] || reqItem.status;
+      const nextReply = replyDrafts[reqItem.id] ?? "";
+      const res = await fetch(`/api/super-admin/feature-requests/${reqItem.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          status: nextStatus,
+          adminReply: nextReply,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Could not update feature request.");
+      } else if (data.request) {
+        setFeatureRequests((prev) =>
+          prev.map((item) =>
+            item.id === reqItem.id
+              ? {
+                  ...item,
+                  status: data.request.status,
+                  adminReply: data.request.adminReply,
+                }
+              : item
+          )
+        );
+        showNotice(
+          `Updated "${reqItem.title}" for ${reqItem.churchName} → ${data.request.status}.`
+        );
       }
     } finally {
       setBusyId(null);
@@ -293,6 +381,29 @@ export function SuperAdminClient({
             >
               <Building2 className="h-3.5 w-3.5" />
               All Churches ({churches.length})
+            </button>
+
+            <button
+              onClick={() => setTab("requests")}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold transition ${
+                tab === "requests"
+                  ? "bg-[#e5b454] text-[#090b10]"
+                  : "bg-[#141821] text-slate-300 hover:bg-white/10"
+              }`}
+            >
+              <MessageSquarePlus className="h-3.5 w-3.5" />
+              Feature Requests
+              {newRequestsCount > 0 && (
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-extrabold ${
+                    tab === "requests"
+                      ? "bg-[#090b10] text-[#e5b454]"
+                      : "bg-amber-400 text-[#090b10]"
+                  }`}
+                >
+                  {newRequestsCount}
+                </span>
+              )}
             </button>
 
             <button
@@ -564,6 +675,7 @@ export function SuperAdminClient({
                     <th className="pb-2.5 pr-4">Members / Groups</th>
                     <th className="pb-2.5 pr-4">Verified Badge</th>
                     <th className="pb-2.5 pr-4">Plan Override</th>
+                    <th className="pb-2.5 pr-4">Exclusive Custom Add-Ons</th>
                     <th className="pb-2.5">Visit</th>
                   </tr>
                 </thead>
@@ -635,6 +747,35 @@ export function SuperAdminClient({
                           )}
                         </div>
                       </td>
+                      <td className="py-3.5 pr-4">
+                        <div className="flex flex-wrap gap-1.5">
+                          {CUSTOM_MODULE_CATALOG.map((mod) => {
+                            const enabled = c.customModules[mod.key];
+                            return (
+                              <button
+                                key={mod.key}
+                                disabled={busyId === c.id}
+                                title={mod.description}
+                                onClick={() =>
+                                  handleChurchPatch(c.id, {
+                                    customModules: {
+                                      [mod.key as CustomModuleKey]: !enabled,
+                                    },
+                                  })
+                                }
+                                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-extrabold transition ${
+                                  enabled
+                                    ? "bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40"
+                                    : "bg-white/5 text-slate-400 hover:bg-white/10 hover:text-white"
+                                }`}
+                              >
+                                <Sparkles className="h-2.5 w-2.5" />
+                                {mod.shortLabel}: {enabled ? "ON" : "OFF"}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </td>
                       <td className="py-3.5">
                         <Link
                           href={`/c/${c.slug}`}
@@ -648,6 +789,133 @@ export function SuperAdminClient({
                 </tbody>
               </table>
             </div>
+          </div>
+        )}
+
+        {/* TAB 2B: CUSTOM FEATURE REQUESTS INBOX */}
+        {tab === "requests" && (
+          <div className="space-y-4 rounded-3xl border border-white/10 bg-[#141821] p-5">
+            <div>
+              <h2 className="flex items-center gap-2 text-base font-bold text-white">
+                <Sparkles className="h-4 w-4 text-[#e5b454]" />
+                Custom Feature Requests &amp; Church Suggestions
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-400">
+                When a church requests a custom module or special upgrade just for their own system,
+                it appears here. You can reply, track progress, and toggle their Exclusive Custom
+                Add-Ons individually in the <strong className="text-white">All Churches</strong> tab.
+              </p>
+            </div>
+
+            {featureRequests.length === 0 ? (
+              <p className="rounded-2xl border border-dashed border-white/15 p-8 text-center text-xs text-slate-400">
+                No custom feature requests submitted by churches yet.
+              </p>
+            ) : (
+              <div className="space-y-4">
+                {featureRequests.map((r) => (
+                  <div
+                    key={r.id}
+                    className={`space-y-3 rounded-2xl border p-4 ${
+                      r.status === "NEW"
+                        ? "border-[#e5b454]/50 bg-[#1b1710]"
+                        : "border-white/10 bg-[#0b0e15]"
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Link
+                            href={`/c/${r.churchSlug}`}
+                            className="text-xs font-extrabold text-[#e5b454] hover:underline"
+                          >
+                            {r.churchName}
+                          </Link>
+                          <span className="rounded-md bg-white/10 px-2 py-0.5 text-[10px] font-bold text-slate-300">
+                            {r.churchPlanTier}
+                          </span>
+                          <span className="rounded-md bg-sky-500/15 px-2 py-0.5 text-[10px] font-bold text-sky-300">
+                            {r.category.replace("_", " ")}
+                          </span>
+                          {r.priority === "URGENT" && (
+                            <span className="rounded-md bg-rose-500/20 px-2 py-0.5 text-[10px] font-extrabold text-rose-300">
+                              URGENT
+                            </span>
+                          )}
+                        </div>
+                        <h3 className="mt-1.5 text-sm font-extrabold text-white">
+                          {r.title}
+                        </h3>
+                        <p className="mt-1 whitespace-pre-line text-xs leading-relaxed text-slate-300">
+                          {r.description}
+                        </p>
+                        {r.budgetNote && (
+                          <p className="mt-1 text-[11px] text-amber-200/80">
+                            Church Note: {r.budgetNote}
+                          </p>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-slate-500">
+                        {formatDateTime(r.createdAt)} • by {r.submittedByName}
+                      </p>
+                    </div>
+
+                    <div className="grid gap-3 border-t border-white/10 pt-3 sm:grid-cols-12">
+                      <div className="sm:col-span-3">
+                        <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
+                          Status
+                        </label>
+                        <select
+                          value={statusDrafts[r.id] || r.status}
+                          onChange={(e) =>
+                            setStatusDrafts((prev) => ({
+                              ...prev,
+                              [r.id]: e.target.value,
+                            }))
+                          }
+                          className="w-full rounded-xl border border-white/15 bg-[#141821] px-2.5 py-2 text-xs font-bold text-white"
+                        >
+                          <option value="NEW">NEW</option>
+                          <option value="REVIEWING">REVIEWING</option>
+                          <option value="IN_PROGRESS">IN PROGRESS</option>
+                          <option value="DELIVERED">DELIVERED</option>
+                          <option value="DECLINED">DECLINED</option>
+                        </select>
+                      </div>
+                      <div className="sm:col-span-7">
+                        <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
+                          Reply to Pastor / Church Admin
+                        </label>
+                        <input
+                          type="text"
+                          value={replyDrafts[r.id] ?? ""}
+                          onChange={(e) =>
+                            setReplyDrafts((prev) => ({
+                              ...prev,
+                              [r.id]: e.target.value,
+                            }))
+                          }
+                          placeholder="e.g., Sermons Hub activated for your church! Check More → Sermons."
+                          className="w-full rounded-xl border border-white/15 bg-[#141821] px-3 py-2 text-xs text-white outline-none focus:border-[#e5b454]"
+                        />
+                      </div>
+                      <div className="flex items-end sm:col-span-2">
+                        <button
+                          disabled={busyId === r.id}
+                          onClick={() => handleSaveFeatureRequest(r)}
+                          className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#e5b454] px-3 py-2 text-xs font-extrabold text-[#090b10] disabled:opacity-50"
+                        >
+                          {busyId === r.id && (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          )}
+                          Save Reply
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
 

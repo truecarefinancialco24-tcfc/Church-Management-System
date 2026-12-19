@@ -1,3 +1,5 @@
+import type { CustomModulesConfig } from "@/lib/custom-modules";
+
 export type AppScreen =
   | "home"
   | "members"
@@ -12,7 +14,10 @@ export type AppScreen =
   | "devotionals"
   | "qrid"
   | "billing"
-  | "security";
+  | "security"
+  | "sermons"
+  | "bookings"
+  | "requests";
 
 export interface ChurchInfo {
   id: string;
@@ -32,6 +37,7 @@ export interface ChurchInfo {
   planTier: string;
   billingCycle: string;
   planExpiresAt: string | null;
+  customModules: CustomModulesConfig;
 }
 
 export interface PlatformPaymentSettings {
@@ -187,6 +193,41 @@ export interface DevotionalItem {
   content: string;
   publishedDate: string;
   authorName: string;
+}
+
+export interface ChurchSermonItem {
+  id: string;
+  title: string;
+  speaker: string;
+  series: string | null;
+  videoUrl: string | null;
+  notes: string | null;
+  preachedAt: string;
+  createdAt: string;
+}
+
+export interface PastoralBookingItem {
+  id: string;
+  requesterName: string;
+  contactInfo: string | null;
+  bookingType: string;
+  preferredDate: string;
+  notes: string | null;
+  status: string;
+  createdAt: string;
+}
+
+export interface FeatureRequestItem {
+  id: string;
+  submittedByName: string;
+  title: string;
+  description: string;
+  category: string;
+  priority: string;
+  budgetNote: string | null;
+  status: string;
+  adminReply: string | null;
+  createdAt: string;
 }
 
 export interface Permissions {

@@ -8,6 +8,7 @@ import {
   Bell,
   BookOpen,
   Calendar,
+  CalendarCheck,
   ClipboardCheck,
   Crown,
   HandHeart,
@@ -15,6 +16,8 @@ import {
   Home,
   Loader2,
   Menu,
+  MessageSquarePlus,
+  PlayCircle,
   QrCode,
   Settings,
   UserPlus,
@@ -33,19 +36,25 @@ import { ReportsView } from "./church-app/ReportsView";
 import { MoreView } from "./church-app/MoreView";
 import { BillingView } from "./church-app/BillingView";
 import { UpgradeGateCard } from "./church-app/UpgradeGateCard";
+import { SermonsView } from "./church-app/SermonsView";
+import { BookingsView } from "./church-app/BookingsView";
+import { FeatureRequestView } from "./church-app/FeatureRequestView";
 import {
   AnnouncementItem,
   AppScreen,
   AttendanceItem,
   ChurchInfo,
+  ChurchSermonItem,
   DevotionalItem,
   DonationItem,
   EventItem,
   ExpenseItem,
+  FeatureRequestItem,
   GivingChannelItem,
   GivingFundItem,
   LifeGroupItem,
   MemberItem,
+  PastoralBookingItem,
   Permissions,
   PlatformPaymentSettings,
   PrayerItem,
@@ -77,6 +86,9 @@ interface ChurchPortalClientProps {
   initialDevotionals: DevotionalItem[];
   initialSubscriptions: SubscriptionRecordItem[];
   platformSettings: PlatformPaymentSettings;
+  initialSermons: ChurchSermonItem[];
+  initialBookings: PastoralBookingItem[];
+  initialFeatureRequests: FeatureRequestItem[];
 }
 
 export function ChurchPortalClient({
@@ -97,6 +109,9 @@ export function ChurchPortalClient({
   initialDevotionals,
   initialSubscriptions,
   platformSettings,
+  initialSermons,
+  initialBookings,
+  initialFeatureRequests,
 }: ChurchPortalClientProps) {
   const router = useRouter();
   const [church, setChurch] = useState(initialChurch);
@@ -114,6 +129,9 @@ export function ChurchPortalClient({
   const [prayers, setPrayers] = useState(initialPrayers);
   const [devotionals, setDevotionals] = useState(initialDevotionals);
   const [subscriptions, setSubscriptions] = useState(initialSubscriptions);
+  const [sermons, setSermons] = useState(initialSermons);
+  const [bookings, setBookings] = useState(initialBookings);
+  const [featureRequests, setFeatureRequests] = useState(initialFeatureRequests);
 
   const planTier = normalizePlanTier(church.planTier);
   const activePlan = getPlan(planTier);
@@ -183,6 +201,35 @@ export function ChurchPortalClient({
       badge: activePlan.features.devotionals ? undefined : "ADV",
     },
     { id: "qrid", label: "QR ID & Invite", icon: QrCode },
+    ...(church.customModules.sermonsHub
+      ? [
+          {
+            id: "sermons" as AppScreen,
+            label: "Sermons & Live",
+            icon: PlayCircle,
+            badge: "ADD-ON",
+          },
+        ]
+      : []),
+    ...(church.customModules.pastoralBooking
+      ? [
+          {
+            id: "bookings" as AppScreen,
+            label: "Pastoral Booking",
+            icon: CalendarCheck,
+            badge: "ADD-ON",
+          },
+        ]
+      : []),
+    ...(permissions.canAccessAdmin
+      ? [
+          {
+            id: "requests" as AppScreen,
+            label: "Custom Add-Ons",
+            icon: MessageSquarePlus,
+          },
+        ]
+      : []),
   ];
 
   const mobileBottomNav: Array<{ id: AppScreen; label: string; icon: typeof Home }> = [
@@ -203,7 +250,10 @@ export function ChurchPortalClient({
     screen === "devotionals" ||
     screen === "qrid" ||
     screen === "billing" ||
-    screen === "security";
+    screen === "security" ||
+    screen === "sermons" ||
+    screen === "bookings" ||
+    screen === "requests";
 
   return (
     <div className="min-h-screen bg-[#090b10] text-slate-100">
@@ -513,6 +563,36 @@ export function ChurchPortalClient({
                     setSubscriptions((prev) => [updated.record, ...prev]);
                   }
                 }}
+              />
+            )}
+
+            {screen === "sermons" && church.customModules.sermonsHub && (
+              <SermonsView
+                churchSlug={church.slug}
+                sermons={sermons}
+                canManage={permissions.canPostAnnouncement}
+                onNavigate={setScreen}
+                onSermonsChange={setSermons}
+              />
+            )}
+
+            {screen === "bookings" && church.customModules.pastoralBooking && (
+              <BookingsView
+                churchSlug={church.slug}
+                user={user}
+                bookings={bookings}
+                canManage={permissions.canAccessAdmin}
+                onNavigate={setScreen}
+                onBookingsChange={setBookings}
+              />
+            )}
+
+            {screen === "requests" && permissions.canAccessAdmin && (
+              <FeatureRequestView
+                church={church}
+                requests={featureRequests}
+                onNavigate={setScreen}
+                onRequestsChange={setFeatureRequests}
               />
             )}
 

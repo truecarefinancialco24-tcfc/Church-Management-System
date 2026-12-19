@@ -9,6 +9,7 @@ import {
   Bell,
   BookOpen,
   Building2,
+  CalendarCheck,
   Check,
   ChevronRight,
   ClipboardCheck,
@@ -21,7 +22,9 @@ import {
   Loader2,
   Lock,
   LogOut,
+  MessageSquarePlus,
   Pin,
+  PlayCircle,
   Plus,
   QrCode,
   Settings,
@@ -670,6 +673,36 @@ export function MoreView({
       icon: QrCode,
       onClick: () => onNavigate("qrid"),
     },
+    ...(church.customModules.sermonsHub
+      ? [
+          {
+            label: "Sermons & Livestream Hub (Add-On)",
+            sub: "Watch Sunday replays, YouTube/FB Live & sermon notes",
+            icon: PlayCircle,
+            onClick: () => onNavigate("sermons"),
+          },
+        ]
+      : []),
+    ...(church.customModules.pastoralBooking
+      ? [
+          {
+            label: "Pastoral Care & Service Booking (Add-On)",
+            sub: "Book Counseling, Baptism, House Blessing & Dedication",
+            icon: CalendarCheck,
+            onClick: () => onNavigate("bookings"),
+          },
+        ]
+      : []),
+    ...(permissions.canAccessAdmin
+      ? [
+          {
+            label: "Request Custom Feature / Add-On",
+            sub: "Suggest upgrades or custom modules just for your church",
+            icon: MessageSquarePlus,
+            onClick: () => onNavigate("requests"),
+          },
+        ]
+      : []),
     ...(user
       ? [
           {

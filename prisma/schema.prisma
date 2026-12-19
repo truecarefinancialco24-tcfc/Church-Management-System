@@ -64,6 +64,8 @@ model Church {
   // MONTHLY | YEARLY
   billingCycle    String    @default("MONTHLY")
   planExpiresAt   DateTime?
+  // Per-church custom add-on feature flags JSON (controlled by Platform Super Admin)
+  customModules   String    @default("{}")
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -80,6 +82,9 @@ model Church {
   eventRegistrations EventRegistration[]
   devotionals        Devotional[]
   subscriptions      SubscriptionRecord[]
+  featureRequests    FeatureRequest[]
+  sermons            ChurchSermon[]
+  pastoralBookings   PastoralBooking[]
   auditLogs          AuditLog[]
 }
 
@@ -380,6 +385,63 @@ model SubscriptionRecord {
 
   @@index([churchId, createdAt])
   @@index([status, createdAt])
+}
+
+model FeatureRequest {
+  id              String   @id @default(cuid())
+  churchId        String
+  submittedByName String
+  title           String
+  description     String
+  // CUSTOM_FEATURE | INTEGRATION | BRANDING | IMPROVEMENT
+  category        String   @default("CUSTOM_FEATURE")
+  // NORMAL | URGENT
+  priority        String   @default("NORMAL")
+  budgetNote      String?
+  // NEW | REVIEWING | IN_PROGRESS | DELIVERED | DECLINED
+  status          String   @default("NEW")
+  adminReply      String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  church Church @relation(fields: [churchId], references: [id], onDelete: Cascade)
+
+  @@index([churchId, createdAt])
+  @@index([status, createdAt])
+}
+
+model ChurchSermon {
+  id         String   @id @default(cuid())
+  churchId   String
+  title      String
+  speaker    String
+  series     String?
+  videoUrl   String?
+  notes      String?
+  preachedAt String
+  createdAt  DateTime @default(now())
+
+  church Church @relation(fields: [churchId], references: [id], onDelete: Cascade)
+
+  @@index([churchId, preachedAt])
+}
+
+model PastoralBooking {
+  id            String   @id @default(cuid())
+  churchId      String
+  requesterName String
+  contactInfo   String?
+  // COUNSELING | BAPTISM | HOUSE_BLESSING | DEDICATION | WEDDING
+  bookingType   String   @default("COUNSELING")
+  preferredDate String
+  notes         String?
+  // PENDING | CONFIRMED | COMPLETED | DECLINED
+  status        String   @default("PENDING")
+  createdAt     DateTime @default(now())
+
+  church Church @relation(fields: [churchId], references: [id], onDelete: Cascade)
+
+  @@index([churchId, status, createdAt])
 }
 
 model AuditLog {

@@ -18,6 +18,7 @@ import { ChurchDirectoryClient } from "@/components/ChurchDirectoryClient";
 import { ChurchEmblem } from "@/components/ChurchEmblem";
 import { PricingSection } from "@/components/PricingSection";
 import { InstallShareSection } from "@/components/InstallShareSection";
+import { parseCustomModules } from "@/lib/custom-modules";
 
 export const dynamic = "force-dynamic";
 
@@ -217,20 +218,22 @@ export default async function HomePage() {
           </div>
 
           <ChurchDirectoryClient
-            churches={churches.map((c) => ({
-              id: c.id,
-              name: c.name,
-              slug: c.slug,
-              tagline: c.tagline,
-              city: c.city,
-              serviceSchedule: c.serviceSchedule,
-              logoUrl: c.logoUrl,
-              primaryColor: c.primaryColor,
-              isVerified: c.isVerified,
-              memberCount: c._count.memberships,
-              lifeGroupCount: c._count.lifeGroups,
-              hasDirectGiving: c._count.givingChannels > 0,
-            }))}
+            churches={churches
+              .filter((c) => !parseCustomModules(c.customModules).privateDirectory)
+              .map((c) => ({
+                id: c.id,
+                name: c.name,
+                slug: c.slug,
+                tagline: c.tagline,
+                city: c.city,
+                serviceSchedule: c.serviceSchedule,
+                logoUrl: c.logoUrl,
+                primaryColor: c.primaryColor,
+                isVerified: c.isVerified,
+                memberCount: c._count.memberships,
+                lifeGroupCount: c._count.lifeGroups,
+                hasDirectGiving: c._count.givingChannels > 0,
+              }))}
           />
         </section>
 
