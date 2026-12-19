@@ -1,0 +1,317 @@
+"use client";
+
+import { useState } from "react";
+import {
+  Baby,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  QrCode,
+  Search,
+  Sparkles,
+  User,
+  Users,
+} from "lucide-react";
+import { downloadCsv } from "@/lib/csv";
+import { QrScannerModal } from "./QrScannerModal";
+import { AttendanceItem, MemberItem } from "./types";
+
+interface AttendanceViewProps {
+  churchSlug: string;
+  members: MemberItem[];
+  records: AttendanceItem[];
+  canManage: boolean;
+  onRecordsChange: (next: AttendanceItem[]) => void;
+}
+
+const SERVICE_TYPES = [
+  { key: "SUNDAY", label: "Sunday" },
+  { key: "YOUTH", label: "Youth" },
+  { key: "KIDS", label: "Kids" },
+  { key: "LIFE_GROUP", label: "Life Group" },
+] as const;
+
+function shiftDate(iso: string, deltaDays: number) {
+  const d = new Date(`${iso}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + deltaDays);
+  return d.toISOString().slice(0, 10);
+}
+
+function formatReadableDate(iso: string) {
+  const d = new Date(`${iso}T12:00:00Z`);
+  return d.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+}
+
+export function AttendanceView({
+  churchSlug,
+  members,
+  records,
+  canManage,
+  onRecordsChange,
+}: AttendanceViewProps) {
+  const latestDate =
+    records.length > 0
+      ? [...records].sort((a, b) => b.serviceDate.localeCompare(a.serviceDate))[0]
+          .serviceDate
+      : new Date().toISOString().slice(0, 10);
+
+  const [selectedDate, setSelectedDate] = useState(latestDate);
+  const [serviceType, setServiceType] = useState<"SUNDAY" | "YOUTH" | "KIDS" | "LIFE_GROUP">(
+    "SUNDAY"
+  );
+  const [search, setSearch] = useState("");
+  const [savingId, setSavingId] = useState<string | null>(null);
+  const [showScanner, setShowScanner] = useState(false);
+
+  function handleExportCsv() {
+    downloadCsv(
+      `${churchSlug}-attendance-${selectedDate}-${serviceType.toLowerCase()}`,
+      ["Member Name", "Age Group", "Life Group", "QR Token", "Date", "Service", "Status"],
+      members.map((m) => [
+        m.fullName,
+        m.ageGroup,
+        m.lifeGroups[0]?.name || "",
+        m.qrToken,
+        selectedDate,
+        serviceType,
+        statusMap.get(m.id) === "PRESENT" ? "PRESENT" : "ABSENT",
+      ])
+    );
+  }
+
+  // Map membershipId -> status for current date & serviceType
+  const statusMap = new Map<string, string>();
+  for (const r of records) {
+    if (r.serviceDate === selectedDate && r.serviceType === serviceType) {
+      statusMap.set(r.membershipId, r.status);
+    }
+  }
+
+  const presentMembers = members.filter((m) => statusMap.get(m.id) === "PRESENT");
+  const totalPresent = presentMembers.length;
+  const adultsPresent = presentMembers.filter((m) => m.ageGroup === "ADULT").length;
+  const youthPresent = presentMembers.filter((m) => m.ageGroup === "YOUTH").length;
+  const kidsPresent = presentMembers.filter((m) => m.ageGroup === "KIDS").length;
+
+  const filteredMembers = members.filter((m) => {
+    const q = search.toLowerCase().trim();
+    if (!q) return true;
+    return m.fullName.toLowerCase().includes(q);
+  });
+
+  async function toggleStatus(member: MemberItem) {
+    if (!canManage) return;
+    const current = statusMap.get(member.id);
+    const nextStatus: "PRESENT" | "ABSENT" =
+      current === "PRESENT" ? "ABSENT" : "PRESENT";
+
+    setSavingId(member.id);
+    try {
+      const res = await fetch(`/api/churches/${churchSlug}/attendance`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          membershipId: member.id,
+          serviceDate: selectedDate,
+          serviceType,
+          status: nextStatus,
+        }),
+      });
+      if (res.ok) {
+        const filtered = records.filter(
+          (r) =>
+            !(
+              r.membershipId === member.id &&
+              r.serviceDate === selectedDate &&
+              r.serviceType === serviceType
+            )
+        );
+        onRecordsChange([
+          ...filtered,
+          {
+            membershipId: member.id,
+            serviceDate: selectedDate,
+            serviceType,
+            status: nextStatus,
+          },
+        ]);
+      }
+    } finally {
+      setSavingId(null);
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-xl font-extrabold text-white">Attendance</h2>
+        <div className="flex items-center gap-2 no-print">
+          <button
+            onClick={handleExportCsv}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-[#141821] px-3 py-1.5 text-xs font-bold text-slate-200 hover:border-[#e5b454]/50"
+          >
+            <Download className="h-3.5 w-3.5 text-[#e5b454]" />
+            CSV
+          </button>
+          {canManage && (
+            <button
+              onClick={() => setShowScanner(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#f0c76e] to-[#d49a35] px-3.5 py-1.5 text-xs font-extrabold text-[#090b10] shadow-md hover:brightness-110"
+            >
+              <QrCode className="h-3.5 w-3.5" />
+              Scan QR
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Date Stepper (Mockup Screen 6) */}
+      <div className="flex items-center justify-between rounded-2xl border border-white/10 bg-[#141821] px-3 py-2.5">
+        <button
+          onClick={() => setSelectedDate(shiftDate(selectedDate, -7))}
+          className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10"
+          title="Previous week"
+        >
+          <ChevronLeft className="h-4 w-4" />
+        </button>
+        <div className="text-center">
+          <p className="text-sm font-bold text-white">
+            {formatReadableDate(selectedDate)}
+          </p>
+          <input
+            type="date"
+            value={selectedDate}
+            onChange={(e) => e.target.value && setSelectedDate(e.target.value)}
+            className="mt-0.5 bg-transparent text-center text-[10px] text-[#e5b454] outline-none"
+          />
+        </div>
+        <button
+          onClick={() => setSelectedDate(shiftDate(selectedDate, 7))}
+          className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10"
+          title="Next week"
+        >
+          <ChevronRight className="h-4 w-4" />
+        </button>
+      </div>
+
+      {/* Service Filter Pills */}
+      <div className="flex gap-2 overflow-x-auto pb-1">
+        {SERVICE_TYPES.map((st) => (
+          <button
+            key={st.key}
+            onClick={() => setServiceType(st.key)}
+            className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
+              serviceType === st.key
+                ? "bg-[#e5b454] text-[#090b10]"
+                : "border border-white/10 bg-[#141821] text-slate-300"
+            }`}
+          >
+            {st.label}
+          </button>
+        ))}
+      </div>
+
+      {/* 4 Breakdown KPI Cards (Total Gold, Adults Blue, Youth Purple, Kids Orange) */}
+      <div className="grid grid-cols-2 gap-3">
+        <div className="rounded-2xl bg-gradient-to-br from-[#a67628] to-[#7c561a] p-3.5 text-white">
+          <div className="flex items-center justify-between text-xs text-amber-100">
+            <span>Total Present</span>
+            <Users className="h-4 w-4" />
+          </div>
+          <p className="mt-1.5 text-2xl font-extrabold">{totalPresent}</p>
+        </div>
+
+        <div className="rounded-2xl bg-gradient-to-br from-[#2354a8] to-[#1a3e7d] p-3.5 text-white">
+          <div className="flex items-center justify-between text-xs text-blue-100">
+            <span>Adults</span>
+            <User className="h-4 w-4" />
+          </div>
+          <p className="mt-1.5 text-2xl font-extrabold">{adultsPresent}</p>
+        </div>
+
+        <div className="rounded-2xl bg-gradient-to-br from-[#6d329e] to-[#4f2275] p-3.5 text-white">
+          <div className="flex items-center justify-between text-xs text-purple-100">
+            <span>Youth</span>
+            <Sparkles className="h-4 w-4" />
+          </div>
+          <p className="mt-1.5 text-2xl font-extrabold">{youthPresent}</p>
+        </div>
+
+        <div className="rounded-2xl bg-gradient-to-br from-[#c96a21] to-[#964d16] p-3.5 text-white">
+          <div className="flex items-center justify-between text-xs text-orange-100">
+            <span>Kids</span>
+            <Baby className="h-4 w-4" />
+          </div>
+          <p className="mt-1.5 text-2xl font-extrabold">{kidsPresent}</p>
+        </div>
+      </div>
+
+      {/* Search & Live Check-In Rows */}
+      <div className="relative">
+        <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+        <input
+          type="text"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search members..."
+          className="w-full rounded-2xl border border-white/10 bg-[#141821] py-2.5 pl-10 pr-4 text-sm text-white placeholder:text-slate-500 outline-none focus:border-[#e5b454]"
+        />
+      </div>
+
+      <div className="space-y-2">
+        {filteredMembers.map((m) => {
+          const st = statusMap.get(m.id);
+          const isPresent = st === "PRESENT";
+          return (
+            <div
+              key={m.id}
+              className="flex items-center justify-between rounded-2xl border border-white/10 bg-[#141821] px-4 py-3"
+            >
+              <div className="min-w-0">
+                <p className="truncate text-sm font-bold text-white">{m.fullName}</p>
+                <p className="text-[11px] text-slate-400">
+                  {m.ageGroup} {m.lifeGroups[0] ? `• ${m.lifeGroups[0].name}` : ""}
+                </p>
+              </div>
+              <button
+                disabled={!canManage || savingId === m.id}
+                onClick={() => toggleStatus(m)}
+                className={`min-w-[82px] rounded-xl px-3.5 py-1.5 text-xs font-extrabold transition ${
+                  isPresent
+                    ? "bg-emerald-500 text-[#090b10]"
+                    : "bg-rose-500/85 text-white hover:bg-rose-500"
+                } disabled:opacity-60`}
+              >
+                {savingId === m.id ? "..." : isPresent ? "Present" : "Absent"}
+              </button>
+            </div>
+          );
+        })}
+      </div>
+
+      {showScanner && (
+        <QrScannerModal
+          churchSlug={churchSlug}
+          serviceDate={selectedDate}
+          serviceType={serviceType}
+          onCheckedIn={(record) => {
+            const next = records.filter(
+              (r) =>
+                !(
+                  r.membershipId === record.membershipId &&
+                  r.serviceDate === record.serviceDate &&
+                  r.serviceType === record.serviceType
+                )
+            );
+            onRecordsChange([...next, record]);
+          }}
+          onClose={() => setShowScanner(false)}
+        />
+      )}
+    </div>
+  );
+}

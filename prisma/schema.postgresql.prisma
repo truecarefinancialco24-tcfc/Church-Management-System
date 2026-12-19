@@ -1,0 +1,400 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  // Local zero-config SQLite for instant development.
+  // Production ready: switch provider to "postgresql" and update DATABASE_URL.
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model User {
+  id              String   @id @default(cuid())
+  email           String   @unique
+  passwordHash    String
+  fullName        String
+  phone           String?
+  avatarUrl       String?
+  isPlatformAdmin Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  sessions          Session[]
+  memberships       ChurchMembership[]
+  announcements     Announcement[]
+  prayerRequests    PrayerRequest[]
+  prayerActions     PrayerInteraction[]
+  verifiedDonations Donation[]          @relation("DonationVerifier")
+  recordedExpenses  Expense[]           @relation("ExpenseRecorder")
+  devotionals       Devotional[]
+  auditLogs         AuditLog[]
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Church {
+  id              String   @id @default(cuid())
+  name            String
+  slug            String   @unique
+  tagline         String?
+  description     String?
+  logoUrl         String?
+  bannerUrl       String?
+  primaryColor    String   @default("#e5b454")
+  accentColor     String   @default("#10b981")
+  address         String?
+  city            String?
+  serviceSchedule String?
+  contactEmail    String?
+  contactPhone    String?
+  isVerified      Boolean   @default(false)
+  // BASIC | ADVANCE | PRO
+  planTier        String    @default("BASIC")
+  // MONTHLY | YEARLY
+  billingCycle    String    @default("MONTHLY")
+  planExpiresAt   DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  memberships        ChurchMembership[]
+  lifeGroups         LifeGroup[]
+  attendanceRecords  AttendanceRecord[]
+  announcements      Announcement[]
+  prayerRequests     PrayerRequest[]
+  givingChannels     GivingChannel[]
+  givingFunds        GivingFund[]
+  donations          Donation[]
+  expenses           Expense[]
+  events             ChurchEvent[]
+  eventRegistrations EventRegistration[]
+  devotionals        Devotional[]
+  subscriptions      SubscriptionRecord[]
+  auditLogs          AuditLog[]
+}
+
+model ChurchMembership {
+  id                String   @id @default(cuid())
+  churchId          String
+  userId            String
+  // Roles: OWNER | ADMIN | TREASURER | LEADER | MEMBER
+  role              String   @default("MEMBER")
+  // Status: ACTIVE | NEW_BELIEVER | LEADER | IN_DISCIPLESHIP | FIRST_TIMER | INACTIVE
+  memberStatus      String   @default("ACTIVE")
+  // AgeGroup: ADULT | YOUTH | KIDS
+  ageGroup          String   @default("ADULT")
+  familyName        String?
+  birthday          String?
+  address           String?
+  ministryTeam      String?
+  // 1: Discover Life | 2: Life Group Journey | 3: Encounter | 4: Growth Journey | 5: Leadership
+  discipleshipStage Int      @default(1)
+  qrToken           String   @unique
+  joinedAt          DateTime @default(now())
+
+  church             Church              @relation(fields: [churchId], references: [id], onDelete: Cascade)
+  user               User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  donations          Donation[]
+  lifeGroupLinks     LifeGroupMember[]
+  attendanceRecords  AttendanceRecord[]
+  eventRegistrations EventRegistration[]
+
+  @@unique([churchId, userId])
+  @@index([churchId])
+  @@index([userId])
+}
+
+model LifeGroup {
+  id          String   @id @default(cuid())
+  churchId    String
+  name        String
+  // LIFE_GROUP | YOUTH | KIDS | MINISTRY
+  category    String   @default("LIFE_GROUP")
+  color       String   @default("#e5b454")
+  leaderName  String?
+  schedule    String?
+  description String?
+  createdAt   DateTime @default(now())
+
+  church  Church            @relation(fields: [churchId], references: [id], onDelete: Cascade)
+  members LifeGroupMember[]
+
+  @@index([churchId])
+}
+
+model LifeGroupMember {
+  id           String   @id @default(cuid())
+  lifeGroupId  String
+  membershipId String
+  joinedAt     DateTime @default(now())
+
+  lifeGroup  LifeGroup        @relation(fields: [lifeGroupId], references: [id], onDelete: Cascade)
+  membership ChurchMembership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+
+  @@unique([lifeGroupId, membershipId])
+  @@index([membershipId])
+}
+
+model AttendanceRecord {
+  id           String   @id @default(cuid())
+  churchId     String
+  membershipId String
+  // YYYY-MM-DD
+  serviceDate  String
+  // SUNDAY | YOUTH | KIDS | LIFE_GROUP
+  serviceType  String   @default("SUNDAY")
+  // PRESENT | ABSENT
+  status       String   @default("PRESENT")
+  createdAt    DateTime @default(now())
+
+  church     Church           @relation(fields: [churchId], references: [id], onDelete: Cascade)
+  membership ChurchMembership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+
+  @@unique([churchId, membershipId, serviceDate, serviceType])
+  @@index([churchId, serviceDate, serviceType])
+}
+
+model Announcement {
+  id        String   @id @default(cuid())
+  churchId  String
+  authorId  String
+  title     String
+  content   String
+  category  String   @default("GENERAL")
+  isPinned  Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  church Church @relation(fields: [churchId], references: [id], onDelete: Cascade)
+  author User   @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([churchId, isPinned, createdAt])
+}
+
+model PrayerRequest {
+  id          String   @id @default(cuid())
+  churchId    String
+  authorId    String
+  title       String?
+  content     String
+  visibility  String   @default("PUBLIC")
+  isAnonymous Boolean  @default(false)
+  isAnswered  Boolean  @default(false)
+  prayedCount Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  church       Church              @relation(fields: [churchId], references: [id], onDelete: Cascade)
+  author       User                @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  interactions PrayerInteraction[]
+
+  @@index([churchId, visibility, createdAt])
+}
+
+model PrayerInteraction {
+  id              String   @id @default(cuid())
+  prayerRequestId String
+  userId          String
+  createdAt       DateTime @default(now())
+
+  prayerRequest PrayerRequest @relation(fields: [prayerRequestId], references: [id], onDelete: Cascade)
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([prayerRequestId, userId])
+}
+
+model GivingChannel {
+  id            String   @id @default(cuid())
+  churchId      String
+  provider      String
+  label         String
+  accountName   String
+  accountNumber String
+  instructions  String?
+  qrImageUrl    String?
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  church    Church     @relation(fields: [churchId], references: [id], onDelete: Cascade)
+  donations Donation[]
+
+  @@index([churchId, isActive])
+}
+
+model GivingFund {
+  id          String   @id @default(cuid())
+  churchId    String
+  name        String
+  description String?
+  goalAmount  Float?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  church    Church     @relation(fields: [churchId], references: [id], onDelete: Cascade)
+  donations Donation[]
+
+  @@index([churchId, isActive])
+}
+
+model Donation {
+  id           String    @id @default(cuid())
+  churchId     String
+  membershipId String?
+  fundId       String
+  channelId    String
+  donorName    String
+  amount       Float
+  currency     String    @default("PHP")
+  referenceNo  String?
+  proofUrl     String?
+  notes        String?
+  status       String    @default("PENDING")
+  receiptNo    String?
+  verifiedById String?
+  verifiedAt   DateTime?
+  createdAt    DateTime  @default(now())
+
+  church     Church            @relation(fields: [churchId], references: [id], onDelete: Cascade)
+  membership ChurchMembership? @relation(fields: [membershipId], references: [id], onDelete: SetNull)
+  fund       GivingFund        @relation(fields: [fundId], references: [id], onDelete: Cascade)
+  channel    GivingChannel     @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  verifiedBy User?             @relation("DonationVerifier", fields: [verifiedById], references: [id], onDelete: SetNull)
+
+  @@index([churchId, status, createdAt])
+  @@index([membershipId])
+}
+
+model Expense {
+  id           String   @id @default(cuid())
+  churchId     String
+  title        String
+  // UTILITIES | MINISTRY | MISSIONS | FACILITY | EVENTS | OTHERS
+  category     String   @default("MINISTRY")
+  amount       Float
+  expenseDate  DateTime @default(now())
+  notes        String?
+  recordedById String?
+  createdAt    DateTime @default(now())
+
+  church     Church @relation(fields: [churchId], references: [id], onDelete: Cascade)
+  recordedBy User?  @relation("ExpenseRecorder", fields: [recordedById], references: [id], onDelete: SetNull)
+
+  @@index([churchId, expenseDate])
+}
+
+model ChurchEvent {
+  id          String   @id @default(cuid())
+  churchId    String
+  title       String
+  description String?
+  location    String?
+  category    String   @default("WORSHIP")
+  posterUrl   String?
+  startAt     DateTime
+  endAt       DateTime?
+  createdAt   DateTime @default(now())
+
+  church        Church              @relation(fields: [churchId], references: [id], onDelete: Cascade)
+  registrations EventRegistration[]
+
+  @@index([churchId, startAt])
+}
+
+model EventRegistration {
+  id           String   @id @default(cuid())
+  churchId     String
+  eventId      String
+  membershipId String
+  createdAt    DateTime @default(now())
+
+  church     Church           @relation(fields: [churchId], references: [id], onDelete: Cascade)
+  event      ChurchEvent      @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  membership ChurchMembership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, membershipId])
+  @@index([churchId])
+}
+
+model Devotional {
+  id            String   @id @default(cuid())
+  churchId      String
+  authorId      String
+  title         String
+  scripture     String
+  content       String
+  publishedDate String
+  createdAt     DateTime @default(now())
+
+  church Church @relation(fields: [churchId], references: [id], onDelete: Cascade)
+  author User   @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([churchId, publishedDate])
+}
+
+model PlatformSettings {
+  id                  String   @id @default("default")
+  platformName        String   @default("ChurchOne")
+  gcashName           String   @default("CHURCHONE PLATFORM PH")
+  gcashNumber         String   @default("0917-000-8899")
+  mayaName            String   @default("CHURCHONE PLATFORM PH")
+  mayaNumber          String   @default("0918-000-8899")
+  bankName            String   @default("BPI")
+  bankAccountName     String   @default("ChurchOne Technologies Inc.")
+  bankAccountNumber   String   @default("2041-8890-12")
+  paymentInstructions String   @default("Send the exact subscription amount to our official ChurchOne account below, then submit your reference number and receipt screenshot. Upgrades are activated once verified by the Platform Admin.")
+  updatedAt           DateTime @updatedAt
+}
+
+model SubscriptionRecord {
+  id              String    @id @default(cuid())
+  churchId        String
+  planTier        String
+  billingCycle    String
+  amount          Float
+  discountPercent Int       @default(0)
+  // PENDING | ACTIVE | REJECTED | SUPERSEDED
+  status          String    @default("PENDING")
+  // GCASH | MAYA | BANK | FREE | MANUAL
+  paymentMethod   String    @default("GCASH")
+  referenceNo     String?
+  proofUrl        String?
+  submittedByName String?
+  reviewNote      String?
+  reviewedAt      DateTime?
+  startsAt        DateTime  @default(now())
+  expiresAt       DateTime?
+  createdAt       DateTime  @default(now())
+
+  church Church @relation(fields: [churchId], references: [id], onDelete: Cascade)
+
+  @@index([churchId, createdAt])
+  @@index([status, createdAt])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  churchId   String
+  actorId    String
+  action     String
+  entityType String
+  entityId   String?
+  details    String?
+  createdAt  DateTime @default(now())
+
+  church Church @relation(fields: [churchId], references: [id], onDelete: Cascade)
+  actor  User   @relation(fields: [actorId], references: [id], onDelete: Cascade)
+
+  @@index([churchId, createdAt])
+}

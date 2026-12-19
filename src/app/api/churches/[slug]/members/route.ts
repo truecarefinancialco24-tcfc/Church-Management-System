@@ -1,0 +1,362 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { prisma } from "@/lib/prisma";
+import { getCurrentUser, hashPassword } from "@/lib/auth";
+import {
+  canAccessAdmin,
+  canManageRoles,
+  generateMemberQrToken,
+  getChurchBySlug,
+  getChurchMembership,
+  logAudit,
+} from "@/lib/tenant";
+import { getPlan } from "@/lib/plans";
+
+const createMemberSchema = z.object({
+  fullName: z.string().trim().min(2, "Full name is required").max(100),
+  email: z.string().trim().email("Valid email is required").toLowerCase(),
+  phone: z.string().trim().max(30).optional(),
+  role: z.enum(["ADMIN", "TREASURER", "LEADER", "MEMBER"]).default("MEMBER"),
+  memberStatus: z
+    .enum(["ACTIVE", "NEW_BELIEVER", "LEADER", "IN_DISCIPLESHIP", "FIRST_TIMER", "INACTIVE"])
+    .default("ACTIVE"),
+  ageGroup: z.enum(["ADULT", "YOUTH", "KIDS"]).default("ADULT"),
+  ministryTeam: z.string().trim().max(80).optional(),
+  birthday: z.string().trim().max(20).optional(),
+  address: z.string().trim().max(200).optional(),
+  familyName: z.string().trim().max(100).optional(),
+  discipleshipStage: z.number().int().min(1).max(5).default(1),
+  lifeGroupId: z.string().optional(),
+  avatarUrl: z.string().trim().max(260000).nullable().optional(),
+});
+
+const updateMemberSchema = z.object({
+  membershipId: z.string().min(1),
+  role: z.enum(["OWNER", "ADMIN", "TREASURER", "LEADER", "MEMBER"]).optional(),
+  memberStatus: z
+    .enum(["ACTIVE", "NEW_BELIEVER", "LEADER", "IN_DISCIPLESHIP", "FIRST_TIMER", "INACTIVE"])
+    .optional(),
+  ageGroup: z.enum(["ADULT", "YOUTH", "KIDS"]).optional(),
+  ministryTeam: z.string().trim().max(80).nullable().optional(),
+  birthday: z.string().trim().max(20).nullable().optional(),
+  address: z.string().trim().max(200).nullable().optional(),
+  familyName: z.string().trim().max(100).nullable().optional(),
+  discipleshipStage: z.number().int().min(1).max(5).optional(),
+  avatarUrl: z.string().trim().max(260000).nullable().optional(),
+});
+
+export async function GET(
+  _request: Request,
+  context: { params: Promise<{ slug: string }> }
+) {
+  const { slug } = await context.params;
+  const church = await getChurchBySlug(slug);
+  if (!church) {
+    return NextResponse.json({ error: "Church not found." }, { status: 404 });
+  }
+
+  const user = await getCurrentUser();
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const membership = await getChurchMembership(church.id, user.id);
+  if (!membership) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
+  const members = await prisma.churchMembership.findMany({
+    where: { churchId: church.id },
+    include: {
+      user: {
+        select: {
+          id: true,
+          fullName: true,
+          email: true,
+          phone: true,
+        },
+      },
+      lifeGroupLinks: {
+        include: {
+          lifeGroup: { select: { id: true, name: true, color: true, category: true } },
+        },
+      },
+      attendanceRecords: {
+        where: { status: "PRESENT" },
+        orderBy: { serviceDate: "desc" },
+        take: 8,
+      },
+    },
+    orderBy: [{ joinedAt: "asc" }],
+  });
+
+  return NextResponse.json({ members });
+}
+
+export async function POST(
+  request: Request,
+  context: { params: Promise<{ slug: string }> }
+) {
+  try {
+    const { slug } = await context.params;
+    const church = await getChurchBySlug(slug);
+    if (!church) {
+      return NextResponse.json({ error: "Church not found." }, { status: 404 });
+    }
+
+    const user = await getCurrentUser();
+    if (!user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const actor = await getChurchMembership(church.id, user.id);
+    if (!canAccessAdmin(actor?.role)) {
+      return NextResponse.json(
+        { error: "Only Pastors, Admins, and Leaders can add members." },
+        { status: 403 }
+      );
+    }
+
+    // Plan member limit check
+    const plan = getPlan(church.planTier);
+    if (plan.limits.maxMembers !== null) {
+      const currentCount = await prisma.churchMembership.count({
+        where: { churchId: church.id },
+      });
+      if (currentCount >= plan.limits.maxMembers) {
+        return NextResponse.json(
+          {
+            error: `You reached the ${plan.name} plan limit of ${plan.limits.maxMembers} members. Upgrade to Advance or Pro to add more members.`,
+            upgradeRequired: true,
+          },
+          { status: 402 }
+        );
+      }
+    }
+
+    const body = await request.json();
+    const parsed = createMemberSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message ?? "Invalid member details" },
+        { status: 400 }
+      );
+    }
+
+    let targetUser = await prisma.user.findUnique({
+      where: { email: parsed.data.email },
+    });
+
+    if (!targetUser) {
+      const tempHash = await hashPassword("password123");
+      targetUser = await prisma.user.create({
+        data: {
+          email: parsed.data.email,
+          fullName: parsed.data.fullName,
+          phone: parsed.data.phone || null,
+          avatarUrl: parsed.data.avatarUrl || null,
+          passwordHash: tempHash,
+        },
+      });
+    } else if (parsed.data.avatarUrl) {
+      targetUser = await prisma.user.update({
+        where: { id: targetUser.id },
+        data: { avatarUrl: parsed.data.avatarUrl },
+      });
+    }
+
+    const existingMembership = await getChurchMembership(church.id, targetUser.id);
+    if (existingMembership) {
+      return NextResponse.json(
+        { error: "This person is already a member of this church." },
+        { status: 409 }
+      );
+    }
+
+    const safeRole =
+      actor?.role !== "OWNER" && parsed.data.role === "TREASURER"
+        ? "MEMBER"
+        : parsed.data.role;
+
+    const created = await prisma.churchMembership.create({
+      data: {
+        churchId: church.id,
+        userId: targetUser.id,
+        role: safeRole,
+        memberStatus: parsed.data.memberStatus,
+        ageGroup: parsed.data.ageGroup,
+        ministryTeam: parsed.data.ministryTeam || null,
+        birthday: parsed.data.birthday || null,
+        address: parsed.data.address || null,
+        familyName: parsed.data.familyName || null,
+        discipleshipStage: parsed.data.discipleshipStage,
+        qrToken: generateMemberQrToken(church.slug),
+        ...(parsed.data.lifeGroupId
+          ? {
+              lifeGroupLinks: {
+                create: { lifeGroupId: parsed.data.lifeGroupId },
+              },
+            }
+          : {}),
+      },
+      include: {
+        user: {
+          select: { id: true, fullName: true, email: true, phone: true, avatarUrl: true },
+        },
+        lifeGroupLinks: {
+          include: {
+            lifeGroup: { select: { id: true, name: true, color: true, category: true } },
+          },
+        },
+        attendanceRecords: true,
+      },
+    });
+
+    await logAudit({
+      churchId: church.id,
+      actorId: user.id,
+      action: "MEMBER_ADDED",
+      entityType: "ChurchMembership",
+      entityId: created.id,
+      details: `Added member ${targetUser.fullName} (${safeRole})`,
+    });
+
+    return NextResponse.json({ member: created }, { status: 201 });
+  } catch (error) {
+    console.error("Create member error:", error);
+    return NextResponse.json({ error: "Failed to add member." }, { status: 500 });
+  }
+}
+
+export async function PATCH(
+  request: Request,
+  context: { params: Promise<{ slug: string }> }
+) {
+  try {
+    const { slug } = await context.params;
+    const church = await getChurchBySlug(slug);
+    if (!church) {
+      return NextResponse.json({ error: "Church not found." }, { status: 404 });
+    }
+
+    const user = await getCurrentUser();
+    if (!user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const actorMembership = await getChurchMembership(church.id, user.id);
+    if (!canAccessAdmin(actorMembership?.role)) {
+      return NextResponse.json(
+        { error: "Only Pastors, Admins, and Leaders can update member records." },
+        { status: 403 }
+      );
+    }
+
+    const body = await request.json();
+    const parsed = updateMemberSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message ?? "Invalid member update" },
+        { status: 400 }
+      );
+    }
+
+    const target = await prisma.churchMembership.findFirst({
+      where: { id: parsed.data.membershipId, churchId: church.id },
+      include: { user: { select: { fullName: true } } },
+    });
+
+    if (!target) {
+      return NextResponse.json({ error: "Member not found." }, { status: 404 });
+    }
+
+    // Role change requires Owner or Admin
+    if (parsed.data.role && parsed.data.role !== target.role) {
+      if (!canManageRoles(actorMembership?.role)) {
+        return NextResponse.json(
+          { error: "Only the Church Owner or Admin can change roles." },
+          { status: 403 }
+        );
+      }
+      if (
+        actorMembership?.role !== "OWNER" &&
+        (parsed.data.role === "OWNER" ||
+          parsed.data.role === "TREASURER" ||
+          target.role === "OWNER" ||
+          target.role === "TREASURER")
+      ) {
+        return NextResponse.json(
+          { error: "Only the Senior Pastor / Church Owner can assign Owner or Treasurer roles." },
+          { status: 403 }
+        );
+      }
+      if (target.userId === user.id && parsed.data.role !== "OWNER" && target.role === "OWNER") {
+        return NextResponse.json(
+          { error: "You cannot remove your own Owner role directly." },
+          { status: 400 }
+        );
+      }
+    }
+
+    if (parsed.data.avatarUrl !== undefined) {
+      await prisma.user.update({
+        where: { id: target.userId },
+        data: { avatarUrl: parsed.data.avatarUrl },
+      });
+    }
+
+    const updated = await prisma.churchMembership.update({
+      where: { id: target.id },
+      data: {
+        ...(parsed.data.role ? { role: parsed.data.role } : {}),
+        ...(parsed.data.memberStatus ? { memberStatus: parsed.data.memberStatus } : {}),
+        ...(parsed.data.ageGroup ? { ageGroup: parsed.data.ageGroup } : {}),
+        ...(parsed.data.ministryTeam !== undefined ? { ministryTeam: parsed.data.ministryTeam } : {}),
+        ...(parsed.data.birthday !== undefined ? { birthday: parsed.data.birthday } : {}),
+        ...(parsed.data.address !== undefined ? { address: parsed.data.address } : {}),
+        ...(parsed.data.familyName !== undefined ? { familyName: parsed.data.familyName } : {}),
+        ...(parsed.data.discipleshipStage !== undefined
+          ? { discipleshipStage: parsed.data.discipleshipStage }
+          : {}),
+      },
+      include: {
+        user: {
+          select: { id: true, fullName: true, email: true, phone: true, avatarUrl: true },
+        },
+        lifeGroupLinks: {
+          include: {
+            lifeGroup: { select: { id: true, name: true, color: true, category: true } },
+          },
+        },
+      },
+    });
+
+    if (parsed.data.role && parsed.data.role !== target.role) {
+      await logAudit({
+        churchId: church.id,
+        actorId: user.id,
+        action: "MEMBER_ROLE_CHANGED",
+        entityType: "ChurchMembership",
+        entityId: target.id,
+        details: `Changed ${target.user.fullName} role from ${target.role} to ${parsed.data.role}`,
+      });
+    } else if (
+      parsed.data.discipleshipStage !== undefined &&
+      parsed.data.discipleshipStage !== target.discipleshipStage
+    ) {
+      await logAudit({
+        churchId: church.id,
+        actorId: user.id,
+        action: "DISCIPLESHIP_UPDATED",
+        entityType: "ChurchMembership",
+        entityId: target.id,
+        details: `Updated ${target.user.fullName} discipleship journey to Stage ${parsed.data.discipleshipStage}`,
+      });
+    }
+
+    return NextResponse.json({ member: updated });
+  } catch (error) {
+    console.error("Update member error:", error);
+    return NextResponse.json({ error: "Failed to update member." }, { status: 500 });
+  }
+}

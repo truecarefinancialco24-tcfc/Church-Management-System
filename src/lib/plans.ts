@@ -1,0 +1,188 @@
+export type PlanTier = "BASIC" | "ADVANCE" | "PRO";
+export type BillingCycle = "MONTHLY" | "YEARLY";
+
+export const YEARLY_DISCOUNT_PERCENT = 30;
+export const BASIC_FREE_MONTHS = 6;
+export const BASIC_FREE_DAYS = 180;
+
+export interface PlanDefinition {
+  tier: PlanTier;
+  name: string;
+  badge: string;
+  tagline: string;
+  monthlyPrice: number; // PHP
+  yearlyMonthlyEquivalent: number; // PHP/month after 30% off
+  yearlyTotal: number; // PHP/year after 30% off
+  yearlySavings: number; // PHP saved per year
+  limits: {
+    maxMembers: number | null; // null = unlimited
+    maxLifeGroups: number | null;
+    maxGivingChannels: number | null;
+    maxGivingFunds: number | null;
+  };
+  features: {
+    attendance: boolean;
+    discipleship: boolean;
+    expenses: boolean;
+    devotionals: boolean;
+    reports: boolean;
+    auditLog: boolean;
+    verifiedBadge: boolean;
+    automatedGatewayReady: boolean;
+  };
+  highlights: string[];
+}
+
+export const PLANS: Record<PlanTier, PlanDefinition> = {
+  BASIC: {
+    tier: "BASIC",
+    name: "Basic",
+    badge: "6 Months Free",
+    tagline: "Limited starter workspace — free for 6 months so any church can start right away.",
+    monthlyPrice: 0,
+    yearlyMonthlyEquivalent: 0,
+    yearlyTotal: 0,
+    yearlySavings: 0,
+    limits: {
+      maxMembers: 30,
+      maxLifeGroups: 2,
+      maxGivingChannels: 1,
+      maxGivingFunds: 2,
+    },
+    features: {
+      attendance: false,
+      discipleship: false,
+      expenses: false,
+      devotionals: false,
+      reports: false,
+      auditLog: false,
+      verifiedBadge: false,
+      automatedGatewayReady: false,
+    },
+    highlights: [
+      "Free for 6 Months (180-day starter access)",
+      "Limited to 30 church members & 2 Life Groups",
+      "1 Direct-to-Church Account & 2 Giving Funds",
+      "Church Dashboard, Announcements & Prayer Wall",
+      "Events Management & Member RSVP",
+      "Digital Member QR ID & Welcome QR Poster",
+    ],
+  },
+  ADVANCE: {
+    tier: "ADVANCE",
+    name: "Advance",
+    badge: "Most Popular",
+    tagline: "Affordable all-in-one discipleship, attendance & finance tools for growing churches.",
+    monthlyPrice: 199,
+    yearlyMonthlyEquivalent: 139, // 199 * 12 = 2,388 -> 30% off = 1,672 (~139/mo)
+    yearlyTotal: 1672,
+    yearlySavings: 716,
+    limits: {
+      maxMembers: 300,
+      maxLifeGroups: null,
+      maxGivingChannels: null,
+      maxGivingFunds: null,
+    },
+    features: {
+      attendance: true,
+      discipleship: true,
+      expenses: true,
+      devotionals: true,
+      reports: false,
+      auditLog: false,
+      verifiedBadge: false,
+      automatedGatewayReady: false,
+    },
+    highlights: [
+      "Up to 300 church members & Unlimited Life Groups",
+      "Everything in Basic, plus:",
+      "Live Attendance Tracking + Camera QR Scanner",
+      "5-Stage Discipleship Journey Tracking",
+      "Unlimited Direct Giving Accounts, Funds & Verify Queue",
+      "Expenses Tracking, Bible Devotionals & CSV Exports",
+    ],
+  },
+  PRO: {
+    tier: "PRO",
+    name: "Pro",
+    badge: "All-in-One Unlimited",
+    tagline: "Unlimited scale, analytics, verified badge & audit security — still built to help churches.",
+    monthlyPrice: 499,
+    yearlyMonthlyEquivalent: 349, // 499 * 12 = 5,988 -> 30% off = 4,192 (~349/mo)
+    yearlyTotal: 4192,
+    yearlySavings: 1796,
+    limits: {
+      maxMembers: null,
+      maxLifeGroups: null,
+      maxGivingChannels: null,
+      maxGivingFunds: null,
+    },
+    features: {
+      attendance: true,
+      discipleship: true,
+      expenses: true,
+      devotionals: true,
+      reports: true,
+      auditLog: true,
+      verifiedBadge: true,
+      automatedGatewayReady: true,
+    },
+    highlights: [
+      "Unlimited Members, Life Groups & Direct Accounts",
+      "Everything in Advance, plus:",
+      "Reports & Analytics (Trend Line, Status Donut, Funnel)",
+      "Verified Church Badge & Full Custom Branding",
+      "Security Audit Log & Multi-Treasurer Controls",
+      "Print / PDF Reports & Priority Support",
+    ],
+  },
+};
+
+export const PLAN_ORDER: PlanTier[] = ["BASIC", "ADVANCE", "PRO"];
+
+export function normalizePlanTier(tier?: string | null): PlanTier {
+  const upper = (tier || "BASIC").toUpperCase();
+  if (upper === "PRO") return "PRO";
+  if (upper === "ADVANCE" || upper === "ADVANCED") return "ADVANCE";
+  return "BASIC";
+}
+
+export function getPlan(tier?: string | null): PlanDefinition {
+  return PLANS[normalizePlanTier(tier)];
+}
+
+export function getBasicTrialDaysLeft(
+  planTier?: string | null,
+  planExpiresAt?: Date | string | null
+): number | null {
+  if (normalizePlanTier(planTier) !== "BASIC" || !planExpiresAt) return null;
+  const exp = typeof planExpiresAt === "string" ? new Date(planExpiresAt) : planExpiresAt;
+  const diffMs = exp.getTime() - Date.now();
+  return Math.max(0, Math.ceil(diffMs / 86400000));
+}
+
+export function computePlanPrice(tier: PlanTier, cycle: BillingCycle) {
+  const plan = PLANS[tier];
+  if (tier === "BASIC") {
+    return {
+      amount: 0,
+      discountPercent: 0,
+      savings: 0,
+      periodLabel: `Free for ${BASIC_FREE_MONTHS} Months`,
+    };
+  }
+  if (cycle === "YEARLY") {
+    return {
+      amount: plan.yearlyTotal,
+      discountPercent: YEARLY_DISCOUNT_PERCENT,
+      savings: plan.yearlySavings,
+      periodLabel: `per year (₱${plan.yearlyMonthlyEquivalent.toLocaleString()}/mo — Save 30%)`,
+    };
+  }
+  return {
+    amount: plan.monthlyPrice,
+    discountPercent: 0,
+    savings: 0,
+    periodLabel: "per month",
+  };
+}

@@ -1,0 +1,46 @@
+{
+  "name": "church-one",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "build:prod": "prisma generate --schema=prisma/schema.postgresql.prisma && next build",
+    "start": "next start",
+    "lint": "eslint",
+    "db:push": "prisma db push",
+    "db:seed": "tsx prisma/seed.ts",
+    "cf:migrate:remote": "wrangler d1 migrations apply church-one-db --remote",
+    "cf:build": "prisma generate && node -r ./scripts/win-symlink-shim.cjs ./node_modules/@opennextjs/cloudflare/bin/cli.js build",
+    "cf:deploy": "npm run cf:build && npx opennextjs-cloudflare deploy",
+    "db:use-postgres": "node -e \"const fs=require('fs');fs.copyFileSync('prisma/schema.postgresql.prisma','prisma/schema.prisma');console.log('Switched prisma/schema.prisma to PostgreSQL');\""
+  },
+  "dependencies": {
+    "@opennextjs/cloudflare": "^1.21.1",
+    "@prisma/adapter-d1": "^6.19.3",
+    "@prisma/client": "^6.19.3",
+    "bcryptjs": "^3.0.3",
+    "html5-qrcode": "^2.3.9",
+    "lucide-react": "^1.94.0",
+    "next": "16.5.3",
+    "prisma": "^6.19.3",
+    "qrcode": "^1.5.4",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@tailwindcss/turbopack": "4.3.3",
+    "@types/bcryptjs": "^2.4.6",
+    "@types/node": "^20",
+    "@types/qrcode": "^1.5.6",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^10",
+    "eslint-config-next": "16.5.3",
+    "tailwindcss": "4.3.3",
+    "tsx": "^4.23.16",
+    "typescript": "^5",
+    "wrangler": "^4.176.0"
+  }
+}

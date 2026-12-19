@@ -1,0 +1,197 @@
+export type AppScreen =
+  | "home"
+  | "members"
+  | "groups"
+  | "events"
+  | "attendance"
+  | "finances"
+  | "reports"
+  | "more"
+  | "announcements"
+  | "prayers"
+  | "devotionals"
+  | "qrid"
+  | "billing";
+
+export interface ChurchInfo {
+  id: string;
+  name: string;
+  slug: string;
+  tagline: string | null;
+  description: string | null;
+  logoUrl: string | null;
+  primaryColor: string;
+  accentColor: string;
+  address: string | null;
+  city: string | null;
+  serviceSchedule: string | null;
+  contactEmail: string | null;
+  contactPhone: string | null;
+  isVerified: boolean;
+  planTier: string;
+  billingCycle: string;
+  planExpiresAt: string | null;
+}
+
+export interface PlatformPaymentSettings {
+  platformName: string;
+  gcashName: string;
+  gcashNumber: string;
+  mayaName: string;
+  mayaNumber: string;
+  bankName: string;
+  bankAccountName: string;
+  bankAccountNumber: string;
+  paymentInstructions: string;
+}
+
+export interface SubscriptionRecordItem {
+  id: string;
+  planTier: string;
+  billingCycle: string;
+  amount: number;
+  discountPercent: number;
+  status: string;
+  paymentMethod: string;
+  referenceNo: string | null;
+  proofUrl: string | null;
+  reviewNote: string | null;
+  createdAt: string;
+  expiresAt: string | null;
+}
+
+export interface MemberItem {
+  id: string;
+  userId: string;
+  fullName: string;
+  email: string;
+  phone: string | null;
+  avatarUrl: string | null;
+  role: string;
+  memberStatus: string;
+  ageGroup: string;
+  familyName: string | null;
+  birthday: string | null;
+  address: string | null;
+  ministryTeam: string | null;
+  discipleshipStage: number;
+  qrToken: string;
+  joinedAt: string;
+  lifeGroups: Array<{ id: string; name: string; color: string; category: string }>;
+  recentAttendance: Array<{ serviceDate: string; serviceType: string; status: string }>;
+}
+
+export interface LifeGroupItem {
+  id: string;
+  name: string;
+  category: string;
+  color: string;
+  leaderName: string | null;
+  schedule: string | null;
+  description: string | null;
+  memberIds: string[];
+  memberNames: string[];
+}
+
+export interface AttendanceItem {
+  membershipId: string;
+  serviceDate: string;
+  serviceType: string;
+  status: string;
+}
+
+export interface EventItem {
+  id: string;
+  title: string;
+  description: string | null;
+  location: string | null;
+  category: string;
+  posterUrl: string | null;
+  startAt: string;
+  registeredCount: number;
+  isRegistered: boolean;
+}
+
+export interface GivingChannelItem {
+  id: string;
+  provider: string;
+  label: string;
+  accountName: string;
+  accountNumber: string;
+  instructions: string | null;
+  qrImageUrl: string | null;
+}
+
+export interface GivingFundItem {
+  id: string;
+  name: string;
+  description: string | null;
+  goalAmount: number | null;
+  raisedAmount: number;
+}
+
+export interface DonationItem {
+  id: string;
+  donorName: string;
+  amount: number;
+  currency: string;
+  referenceNo: string | null;
+  proofUrl: string | null;
+  notes: string | null;
+  status: string;
+  receiptNo: string | null;
+  createdAt: string;
+  fundId: string;
+  fundName: string;
+  channelLabel: string;
+  membershipId: string | null;
+}
+
+export interface ExpenseItem {
+  id: string;
+  title: string;
+  category: string;
+  amount: number;
+  expenseDate: string;
+  notes: string | null;
+  recordedByName: string | null;
+}
+
+export interface AnnouncementItem {
+  id: string;
+  title: string;
+  content: string;
+  category: string;
+  isPinned: boolean;
+  authorName: string;
+  createdAt: string;
+}
+
+export interface PrayerItem {
+  id: string;
+  title: string | null;
+  content: string;
+  visibility: string;
+  isAnonymous: boolean;
+  prayedCount: number;
+  createdAt: string;
+  authorName: string;
+  hasPrayed: boolean;
+}
+
+export interface DevotionalItem {
+  id: string;
+  title: string;
+  scripture: string;
+  content: string;
+  publishedDate: string;
+  authorName: string;
+}
+
+export interface Permissions {
+  canAccessAdmin: boolean;
+  canManageChurch: boolean;
+  canManageFinance: boolean;
+  canPostAnnouncement: boolean;
+  canViewPrivatePrayers: boolean;
+}

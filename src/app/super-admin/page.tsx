@@ -1,0 +1,93 @@
+import { redirect } from "next/navigation";
+import { prisma } from "@/lib/prisma";
+import { getCurrentUser } from "@/lib/auth";
+import { SuperAdminClient } from "@/components/SuperAdminClient";
+
+export const dynamic = "force-dynamic";
+
+export default async function SuperAdminPage() {
+  const user = await getCurrentUser();
+  if (!user) {
+    redirect("/auth?next=/super-admin");
+  }
+  if (!user.isPlatformAdmin) {
+    redirect("/");
+  }
+
+  const [churches, subscriptions, totalUsers, settings] = await Promise.all([
+    prisma.church.findMany({
+      include: {
+        _count: {
+          select: { memberships: true, lifeGroups: true, donations: true },
+        },
+      },
+      orderBy: { createdAt: "desc" },
+    }),
+    prisma.subscriptionRecord.findMany({
+      include: {
+        church: {
+          select: { id: true, name: true, slug: true, city: true, planTier: true },
+        },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+    }),
+    prisma.user.count(),
+    prisma.platformSettings.upsert({
+      where: { id: "default" },
+      update: {},
+      create: { id: "default" },
+    }),
+  ]);
+
+  return (
+    <SuperAdminClient
+      adminUser={{ id: user.id, fullName: user.fullName, email: user.email }}
+      totalUsers={totalUsers}
+      initialChurches={churches.map((c) => ({
+        id: c.id,
+        name: c.name,
+        slug: c.slug,
+        city: c.city,
+        primaryColor: c.primaryColor,
+        planTier: c.planTier,
+        billingCycle: c.billingCycle,
+        planExpiresAt: c.planExpiresAt ? c.planExpiresAt.toISOString() : null,
+        isVerified: c.isVerified,
+        memberCount: c._count.memberships,
+        lifeGroupCount: c._count.lifeGroups,
+        createdAt: c.createdAt.toISOString(),
+      }))}
+      initialSubscriptions={subscriptions.map((s) => ({
+        id: s.id,
+        churchId: s.churchId,
+        churchName: s.church.name,
+        churchSlug: s.church.slug,
+        churchCity: s.church.city,
+        planTier: s.planTier,
+        billingCycle: s.billingCycle,
+        amount: s.amount,
+        discountPercent: s.discountPercent,
+        status: s.status,
+        paymentMethod: s.paymentMethod,
+        referenceNo: s.referenceNo,
+        proofUrl: s.proofUrl,
+        submittedByName: s.submittedByName,
+        reviewNote: s.reviewNote,
+        createdAt: s.createdAt.toISOString(),
+        expiresAt: s.expiresAt ? s.expiresAt.toISOString() : null,
+      }))}
+      initialSettings={{
+        platformName: settings.platformName,
+        gcashName: settings.gcashName,
+        gcashNumber: settings.gcashNumber,
+        mayaName: settings.mayaName,
+        mayaNumber: settings.mayaNumber,
+        bankName: settings.bankName,
+        bankAccountName: settings.bankAccountName,
+        bankAccountNumber: settings.bankAccountNumber,
+        paymentInstructions: settings.paymentInstructions,
+      }}
+    />
+  );
+}

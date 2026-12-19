@@ -1,0 +1,834 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import {
+  ArrowLeft,
+  BadgeCheck,
+  Building2,
+  CheckCircle2,
+  Clock,
+  CreditCard,
+  Crown,
+  ExternalLink,
+  Loader2,
+  ShieldCheck,
+  TrendingUp,
+  Users,
+  XCircle,
+} from "lucide-react";
+import { formatCurrency, formatDate, formatDateTime } from "@/lib/format";
+import { ChurchEmblem } from "./ChurchEmblem";
+import { PlatformPaymentSettings } from "./church-app/types";
+
+type SuperTab = "approvals" | "churches" | "payments" | "revenue";
+
+interface SuperChurch {
+  id: string;
+  name: string;
+  slug: string;
+  city: string | null;
+  primaryColor: string;
+  planTier: string;
+  billingCycle: string;
+  planExpiresAt: string | null;
+  isVerified: boolean;
+  memberCount: number;
+  lifeGroupCount: number;
+  createdAt: string;
+}
+
+interface SuperSub {
+  id: string;
+  churchId: string;
+  churchName: string;
+  churchSlug: string;
+  churchCity: string | null;
+  planTier: string;
+  billingCycle: string;
+  amount: number;
+  discountPercent: number;
+  status: string;
+  paymentMethod: string;
+  referenceNo: string | null;
+  proofUrl: string | null;
+  submittedByName: string | null;
+  reviewNote: string | null;
+  createdAt: string;
+  expiresAt: string | null;
+}
+
+interface SuperAdminClientProps {
+  adminUser: { id: string; fullName: string; email: string };
+  totalUsers: number;
+  initialChurches: SuperChurch[];
+  initialSubscriptions: SuperSub[];
+  initialSettings: PlatformPaymentSettings;
+}
+
+export function SuperAdminClient({
+  adminUser,
+  totalUsers,
+  initialChurches,
+  initialSubscriptions,
+  initialSettings,
+}: SuperAdminClientProps) {
+  const [tab, setTab] = useState<SuperTab>("approvals");
+  const [churches, setChurches] = useState(initialChurches);
+  const [subs, setSubs] = useState(initialSubscriptions);
+  const [settings, setSettings] = useState(initialSettings);
+
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const pendingSubs = subs.filter((s) => s.status === "PENDING");
+  const approvedRevenue = subs
+    .filter((s) => s.status === "ACTIVE" || s.status === "SUPERSEDED")
+    .reduce((acc, s) => acc + s.amount, 0);
+
+  const basicCount = churches.filter((c) => c.planTier === "BASIC").length;
+  const advanceCount = churches.filter((c) => c.planTier === "ADVANCE").length;
+  const proCount = churches.filter((c) => c.planTier === "PRO").length;
+
+  function showNotice(msg: string) {
+    setError(null);
+    setNotice(msg);
+    setTimeout(() => setNotice(null), 5000);
+  }
+
+  async function handleReviewSub(sub: SuperSub, action: "APPROVE" | "REJECT") {
+    setBusyId(sub.id);
+    setError(null);
+    try {
+      const res = await fetch(`/api/super-admin/subscriptions/${sub.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action,
+          reviewNote:
+            action === "APPROVE"
+              ? `Approved by ${adminUser.fullName}`
+              : "Payment reference could not be verified. Please contact support.",
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Failed to process review.");
+      } else {
+        setSubs((prev) =>
+          prev.map((item) => {
+            if (item.id === sub.id) {
+              return {
+                ...item,
+                status: data.record.status,
+                reviewNote: data.record.reviewNote,
+                expiresAt: data.record.expiresAt,
+              };
+            }
+            if (
+              action === "APPROVE" &&
+              item.churchId === sub.churchId &&
+              item.status === "ACTIVE"
+            ) {
+              return { ...item, status: "SUPERSEDED" };
+            }
+            return item;
+          })
+        );
+
+        if (action === "APPROVE" && data.church) {
+          setChurches((prev) =>
+            prev.map((c) =>
+              c.id === sub.churchId
+                ? {
+                    ...c,
+                    planTier: data.church.planTier,
+                    billingCycle: data.church.billingCycle,
+                    planExpiresAt: data.church.planExpiresAt,
+                    isVerified: data.church.isVerified,
+                  }
+                : c
+            )
+          );
+          showNotice(
+            `Approved! ${sub.churchName} is now active on ${sub.planTier} (${sub.billingCycle}).`
+          );
+        } else {
+          showNotice(`Rejected upgrade request for ${sub.churchName}.`);
+        }
+      }
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleChurchPatch(
+    churchId: string,
+    patch: { isVerified?: boolean; planTier?: string; billingCycle?: string }
+  ) {
+    setBusyId(churchId);
+    setError(null);
+    try {
+      const res = await fetch(`/api/super-admin/churches/${churchId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Failed to update church.");
+      } else {
+        setChurches((prev) =>
+          prev.map((c) =>
+            c.id === churchId
+              ? {
+                  ...c,
+                  isVerified: data.church.isVerified,
+                  planTier: data.church.planTier,
+                  billingCycle: data.church.billingCycle,
+                  planExpiresAt: data.church.planExpiresAt,
+                }
+              : c
+          )
+        );
+        showNotice(`Updated ${data.church.name}.`);
+      }
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleSaveSettings(e: React.FormEvent) {
+    e.preventDefault();
+    setSavingSettings(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/platform/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(settings),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Could not save platform accounts.");
+      } else {
+        setSettings(data.settings);
+        showNotice(
+          "Saved! All church subscription checkouts now display your updated GCash, Maya & Bank accounts."
+        );
+      }
+    } finally {
+      setSavingSettings(false);
+    }
+  }
+
+  return (
+    <div className="min-h-screen bg-[#090b10] pb-14 text-slate-100">
+      {/* Header */}
+      <header className="border-b border-white/10 bg-[#0d1017]">
+        <div className="mx-auto max-w-6xl px-4 py-4 sm:px-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <Link
+                href="/"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-[#141821] px-3 py-1.5 text-xs font-bold text-slate-200 hover:border-[#e5b454]/50"
+              >
+                <ArrowLeft className="h-3.5 w-3.5 text-[#e5b454]" />
+                Platform Hub
+              </Link>
+              <ChurchEmblem color="#e5b454" size={34} />
+              <div>
+                <h1 className="flex items-center gap-2 text-base font-extrabold text-white sm:text-lg">
+                  <Crown className="h-4 w-4 text-[#e5b454]" />
+                  Platform Super Admin Dashboard
+                </h1>
+                <p className="text-xs text-slate-400">
+                  App Owner: <strong className="text-[#e5b454]">{adminUser.fullName}</strong>{" "}
+                  ({adminUser.email})
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* Super Admin Tabs */}
+          <div className="mt-4 flex flex-wrap gap-2">
+            <button
+              onClick={() => setTab("approvals")}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold transition ${
+                tab === "approvals"
+                  ? "bg-[#e5b454] text-[#090b10]"
+                  : "bg-[#141821] text-slate-300 hover:bg-white/10"
+              }`}
+            >
+              <ShieldCheck className="h-3.5 w-3.5" />
+              Upgrade Approvals
+              {pendingSubs.length > 0 && (
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-extrabold ${
+                    tab === "approvals"
+                      ? "bg-[#090b10] text-[#e5b454]"
+                      : "bg-amber-400 text-[#090b10]"
+                  }`}
+                >
+                  {pendingSubs.length}
+                </span>
+              )}
+            </button>
+
+            <button
+              onClick={() => setTab("churches")}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold transition ${
+                tab === "churches"
+                  ? "bg-[#e5b454] text-[#090b10]"
+                  : "bg-[#141821] text-slate-300 hover:bg-white/10"
+              }`}
+            >
+              <Building2 className="h-3.5 w-3.5" />
+              All Churches ({churches.length})
+            </button>
+
+            <button
+              onClick={() => setTab("payments")}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold transition ${
+                tab === "payments"
+                  ? "bg-[#e5b454] text-[#090b10]"
+                  : "bg-[#141821] text-slate-300 hover:bg-white/10"
+              }`}
+            >
+              <CreditCard className="h-3.5 w-3.5" />
+              My Payment Accounts
+            </button>
+
+            <button
+              onClick={() => setTab("revenue")}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold transition ${
+                tab === "revenue"
+                  ? "bg-[#e5b454] text-[#090b10]"
+                  : "bg-[#141821] text-slate-300 hover:bg-white/10"
+              }`}
+            >
+              <TrendingUp className="h-3.5 w-3.5" />
+              Revenue &amp; Plan Mix
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 space-y-6">
+        {/* Top Platform KPI Cards */}
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="rounded-2xl bg-gradient-to-br from-[#b47d2a] to-[#7c561a] p-5 text-white">
+            <div className="flex items-center justify-between text-xs text-amber-100">
+              <span>Registered Churches</span>
+              <Building2 className="h-4 w-4" />
+            </div>
+            <p className="mt-2 text-3xl font-extrabold">{churches.length}</p>
+            <p className="mt-1 text-[11px] text-amber-100/80">
+              {basicCount} Basic • {advanceCount} Advance • {proCount} Pro
+            </p>
+          </div>
+
+          <div className="rounded-2xl bg-gradient-to-br from-[#128a53] to-[#0b6139] p-5 text-white">
+            <div className="flex items-center justify-between text-xs text-emerald-100">
+              <span>Verified Subscription Revenue</span>
+              <TrendingUp className="h-4 w-4" />
+            </div>
+            <p className="mt-2 text-3xl font-extrabold">
+              {formatCurrency(approvedRevenue)}
+            </p>
+            <p className="mt-1 text-[11px] text-emerald-100/80">
+              Direct platform subscription income
+            </p>
+          </div>
+
+          <div className="rounded-2xl bg-gradient-to-br from-[#b43043] to-[#7e1f2d] p-5 text-white">
+            <div className="flex items-center justify-between text-xs text-rose-100">
+              <span>Pending Upgrade Approvals</span>
+              <Clock className="h-4 w-4" />
+            </div>
+            <p className="mt-2 text-3xl font-extrabold">{pendingSubs.length}</p>
+            <p className="mt-1 text-[11px] text-rose-100/80">
+              Awaiting your GCash/Bank verification
+            </p>
+          </div>
+
+          <div className="rounded-2xl bg-gradient-to-br from-[#2354a8] to-[#1a3e7d] p-5 text-white">
+            <div className="flex items-center justify-between text-xs text-blue-100">
+              <span>Total Platform Users</span>
+              <Users className="h-4 w-4" />
+            </div>
+            <p className="mt-2 text-3xl font-extrabold">{totalUsers}</p>
+            <p className="mt-1 text-[11px] text-blue-100/80">
+              Pastors, admins, leaders &amp; members
+            </p>
+          </div>
+        </div>
+
+        {notice && (
+          <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/15 px-4 py-3 text-xs font-semibold text-emerald-300">
+            {notice}
+          </div>
+        )}
+        {error && (
+          <div className="rounded-2xl border border-rose-500/30 bg-rose-500/15 px-4 py-3 text-xs font-semibold text-rose-300">
+            {error}
+          </div>
+        )}
+
+        {/* TAB 1: SUBSCRIPTION UPGRADE APPROVAL QUEUE */}
+        {tab === "approvals" && (
+          <div className="rounded-3xl border border-white/10 bg-[#141821] p-5 space-y-4">
+            <div>
+              <h2 className="text-base font-bold text-white">
+                Subscription Upgrade Approval Queue
+              </h2>
+              <p className="text-xs text-slate-400">
+                Verify GCash, Maya, or Bank transfer references sent by churches, then click{" "}
+                <strong className="text-emerald-400">Approve &amp; Activate</strong> to unlock
+                their Advance or Pro features instantly.
+              </p>
+            </div>
+
+            {subs.length === 0 ? (
+              <p className="rounded-2xl border border-dashed border-white/15 p-8 text-center text-xs text-slate-400">
+                No subscription requests yet.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {subs.map((s) => (
+                  <div
+                    key={s.id}
+                    className={`flex flex-col justify-between gap-4 rounded-2xl border p-4 sm:flex-row sm:items-center ${
+                      s.status === "PENDING"
+                        ? "border-[#e5b454]/50 bg-[#1b1710]"
+                        : "border-white/10 bg-[#0b0e15]"
+                    }`}
+                  >
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Link
+                          href={`/c/${s.churchSlug}`}
+                          className="text-sm font-extrabold text-white hover:text-[#e5b454]"
+                        >
+                          {s.churchName}
+                        </Link>
+                        <span className="rounded-md bg-[#e5b454]/15 px-2 py-0.5 text-[10px] font-extrabold text-[#e5b454]">
+                          {s.planTier} • {s.billingCycle}
+                        </span>
+                        {s.discountPercent > 0 && (
+                          <span className="rounded-md bg-emerald-500/20 px-2 py-0.5 text-[10px] font-extrabold text-emerald-300">
+                            {s.discountPercent}% OFF
+                          </span>
+                        )}
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase ${
+                            s.status === "PENDING"
+                              ? "bg-amber-400 text-[#090b10]"
+                              : s.status === "ACTIVE"
+                                ? "bg-emerald-500/20 text-emerald-300"
+                                : s.status === "REJECTED"
+                                  ? "bg-rose-500/20 text-rose-300"
+                                  : "bg-white/10 text-slate-400"
+                          }`}
+                        >
+                          {s.status}
+                        </span>
+                      </div>
+
+                      <p className="text-xs text-slate-300">
+                        Amount:{" "}
+                        <strong className="font-mono text-[#e5b454]">
+                          {formatCurrency(s.amount)}
+                        </strong>{" "}
+                        via <strong>{s.paymentMethod}</strong>
+                        {s.referenceNo ? (
+                          <>
+                            {" "}
+                            • Ref:{" "}
+                            <code className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-white">
+                              {s.referenceNo}
+                            </code>
+                          </>
+                        ) : null}
+                      </p>
+
+                      <p className="text-[11px] text-slate-400">
+                        Submitted {formatDateTime(s.createdAt)}
+                        {s.submittedByName ? ` by ${s.submittedByName}` : ""}
+                        {s.expiresAt ? ` • Active until ${formatDate(s.expiresAt)}` : ""}
+                      </p>
+
+                      {s.proofUrl && (
+                        <a
+                          href={s.proofUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-block text-xs font-bold text-[#e5b454] underline"
+                        >
+                          View Uploaded Payment Receipt Screenshot
+                        </a>
+                      )}
+                    </div>
+
+                    {s.status === "PENDING" && (
+                      <div className="flex shrink-0 items-center gap-2">
+                        <button
+                          disabled={busyId === s.id}
+                          onClick={() => handleReviewSub(s, "APPROVE")}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-extrabold text-[#090b10] shadow-md hover:bg-emerald-400 disabled:opacity-50"
+                        >
+                          {busyId === s.id ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                          )}
+                          Approve &amp; Activate
+                        </button>
+                        <button
+                          disabled={busyId === s.id}
+                          onClick={() => handleReviewSub(s, "REJECT")}
+                          className="inline-flex items-center gap-1 rounded-xl border border-rose-500/40 px-3 py-2.5 text-xs font-bold text-rose-400 hover:bg-rose-500/10"
+                        >
+                          <XCircle className="h-3.5 w-3.5" />
+                          Reject
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 2: ALL CHURCHES DIRECTORY & OVERRIDES */}
+        {tab === "churches" && (
+          <div className="rounded-3xl border border-white/10 bg-[#141821] p-5">
+            <h2 className="mb-4 text-base font-bold text-white">
+              All Registered Churches on {settings.platformName}
+            </h2>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-white/10 text-[11px] uppercase text-slate-400">
+                  <tr>
+                    <th className="pb-2.5 pr-4">Church</th>
+                    <th className="pb-2.5 pr-4">Members / Groups</th>
+                    <th className="pb-2.5 pr-4">Verified Badge</th>
+                    <th className="pb-2.5 pr-4">Plan Override</th>
+                    <th className="pb-2.5">Visit</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/5">
+                  {churches.map((c) => (
+                    <tr key={c.id}>
+                      <td className="py-3.5 pr-4">
+                        <div className="flex items-center gap-2.5">
+                          <ChurchEmblem color={c.primaryColor} size={28} />
+                          <div>
+                            <p className="font-bold text-white">{c.name}</p>
+                            <p className="font-mono text-[11px] text-slate-400">
+                              /c/{c.slug} {c.city ? `• ${c.city}` : ""}
+                            </p>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-3.5 pr-4 text-slate-300">
+                        {c.memberCount} members • {c.lifeGroupCount} groups
+                      </td>
+                      <td className="py-3.5 pr-4">
+                        <button
+                          disabled={busyId === c.id}
+                          onClick={() =>
+                            handleChurchPatch(c.id, { isVerified: !c.isVerified })
+                          }
+                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-extrabold transition ${
+                            c.isVerified
+                              ? "bg-[#e5b454]/20 text-[#e5b454]"
+                              : "bg-white/10 text-slate-400 hover:text-white"
+                          }`}
+                        >
+                          <BadgeCheck className="h-3.5 w-3.5" />
+                          {c.isVerified ? "Verified" : "Unverified"}
+                        </button>
+                      </td>
+                      <td className="py-3.5 pr-4">
+                        <div className="flex items-center gap-1.5">
+                          <select
+                            disabled={busyId === c.id}
+                            value={c.planTier}
+                            onChange={(e) =>
+                              handleChurchPatch(c.id, {
+                                planTier: e.target.value,
+                                billingCycle: c.billingCycle,
+                              })
+                            }
+                            className="rounded-lg border border-white/15 bg-[#0b0e15] px-2 py-1 text-xs font-bold text-white"
+                          >
+                            <option value="BASIC">BASIC (Free)</option>
+                            <option value="ADVANCE">ADVANCE</option>
+                            <option value="PRO">PRO</option>
+                          </select>
+                          {c.planTier !== "BASIC" && (
+                            <select
+                              disabled={busyId === c.id}
+                              value={c.billingCycle}
+                              onChange={(e) =>
+                                handleChurchPatch(c.id, {
+                                  planTier: c.planTier,
+                                  billingCycle: e.target.value,
+                                })
+                              }
+                              className="rounded-lg border border-white/15 bg-[#0b0e15] px-2 py-1 text-xs font-bold text-[#e5b454]"
+                            >
+                              <option value="MONTHLY">MONTHLY</option>
+                              <option value="YEARLY">YEARLY (-30%)</option>
+                            </select>
+                          )}
+                        </div>
+                      </td>
+                      <td className="py-3.5">
+                        <Link
+                          href={`/c/${c.slug}`}
+                          className="inline-flex items-center gap-1 text-xs font-bold text-[#e5b454] hover:underline"
+                        >
+                          Open <ExternalLink className="h-3 w-3" />
+                        </Link>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 3: PLATFORM OWNER'S OWN RECEIVING ACCOUNTS */}
+        {tab === "payments" && (
+          <form
+            onSubmit={handleSaveSettings}
+            className="mx-auto max-w-3xl rounded-3xl border border-white/10 bg-[#141821] p-6 space-y-5"
+          >
+            <div>
+              <h2 className="text-base font-bold text-white">
+                Platform Subscription Receiving Accounts (App Owner)
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-400">
+                These are <strong>YOUR accounts</strong> where churches send subscription payments
+                for Advance &amp; Pro upgrades. (Completely separate from each church&apos;s own
+                direct giving accounts!)
+              </p>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-xs font-bold text-slate-300">
+                  Platform Brand Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={settings.platformName}
+                  onChange={(e) =>
+                    setSettings({ ...settings, platformName: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#e5b454]"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-300">
+                  GCash Account Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={settings.gcashName}
+                  onChange={(e) => setSettings({ ...settings, gcashName: e.target.value })}
+                  className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3.5 py-2.5 text-sm text-white outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-300">
+                  GCash Number
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={settings.gcashNumber}
+                  onChange={(e) =>
+                    setSettings({ ...settings, gcashNumber: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3.5 py-2.5 font-mono text-sm text-[#e5b454] outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-300">
+                  Maya Account Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={settings.mayaName}
+                  onChange={(e) => setSettings({ ...settings, mayaName: e.target.value })}
+                  className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3.5 py-2.5 text-sm text-white outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-300">
+                  Maya Number
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={settings.mayaNumber}
+                  onChange={(e) =>
+                    setSettings({ ...settings, mayaNumber: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3.5 py-2.5 font-mono text-sm text-[#e5b454] outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-300">
+                  Bank Name (e.g., BPI / BDO / UnionBank)
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={settings.bankName}
+                  onChange={(e) => setSettings({ ...settings, bankName: e.target.value })}
+                  className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3.5 py-2.5 text-sm text-white outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-300">
+                  Bank Account Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={settings.bankAccountName}
+                  onChange={(e) =>
+                    setSettings({ ...settings, bankAccountName: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3.5 py-2.5 text-sm text-white outline-none"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-xs font-bold text-slate-300">
+                  Bank Account Number
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={settings.bankAccountNumber}
+                  onChange={(e) =>
+                    setSettings({ ...settings, bankAccountNumber: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3.5 py-2.5 font-mono text-sm text-[#e5b454] outline-none"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-xs font-bold text-slate-300">
+                  Checkout Payment Instructions
+                </label>
+                <textarea
+                  rows={3}
+                  value={settings.paymentInstructions}
+                  onChange={(e) =>
+                    setSettings({ ...settings, paymentInstructions: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3.5 py-2.5 text-sm text-white outline-none"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={savingSettings}
+              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#f0c76e] to-[#d49a35] px-6 py-3 text-xs font-extrabold text-[#090b10]"
+            >
+              {savingSettings && <Loader2 className="h-4 w-4 animate-spin" />}
+              Save Platform Payment Accounts
+            </button>
+          </form>
+        )}
+
+        {/* TAB 4: REVENUE & PLAN MIX */}
+        {tab === "revenue" && (
+          <div className="grid gap-6 md:grid-cols-2">
+            <div className="rounded-3xl border border-white/10 bg-[#141821] p-5 space-y-4">
+              <h2 className="text-base font-bold text-white">Plan Distribution</h2>
+              {[
+                { label: "Basic (Free)", count: basicCount, color: "#94a3b8" },
+                { label: "Advance", count: advanceCount, color: "#e5b454" },
+                { label: "Pro", count: proCount, color: "#10b981" },
+              ].map((row) => {
+                const pct =
+                  churches.length > 0
+                    ? Math.round((row.count / churches.length) * 100)
+                    : 0;
+                return (
+                  <div key={row.label} className="space-y-1.5">
+                    <div className="flex justify-between text-xs font-bold">
+                      <span className="text-slate-200">{row.label}</span>
+                      <span className="text-slate-400">
+                        {row.count} church{row.count === 1 ? "" : "es"} ({pct}%)
+                      </span>
+                    </div>
+                    <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#0b0e15]">
+                      <div
+                        className="h-full rounded-full"
+                        style={{ width: `${pct}%`, backgroundColor: row.color }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="rounded-3xl border border-white/10 bg-[#141821] p-5 space-y-3">
+              <h2 className="text-base font-bold text-white">
+                Approved Subscription Payments
+              </h2>
+              {subs.filter((s) => s.status === "ACTIVE" || s.status === "SUPERSEDED")
+                .length === 0 ? (
+                <p className="text-xs text-slate-400">
+                  No approved subscription payments yet.
+                </p>
+              ) : (
+                subs
+                  .filter(
+                    (s) =>
+                      (s.status === "ACTIVE" || s.status === "SUPERSEDED") &&
+                      s.amount > 0
+                  )
+                  .map((s) => (
+                    <div
+                      key={s.id}
+                      className="flex items-center justify-between rounded-xl border border-white/5 bg-[#0b0e15] px-3.5 py-2.5 text-xs"
+                    >
+                      <div>
+                        <p className="font-bold text-white">{s.churchName}</p>
+                        <p className="text-[11px] text-slate-400">
+                          {s.planTier} ({s.billingCycle}
+                          {s.discountPercent > 0 ? ` -${s.discountPercent}%` : ""}) •{" "}
+                          {s.paymentMethod}
+                        </p>
+                      </div>
+                      <span className="font-mono font-extrabold text-emerald-400">
+                        {formatCurrency(s.amount)}
+                      </span>
+                    </div>
+                  ))
+              )}
+            </div>
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}
