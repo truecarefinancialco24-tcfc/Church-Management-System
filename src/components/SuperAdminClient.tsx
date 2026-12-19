@@ -14,13 +14,16 @@ import {
   ExternalLink,
   KeyRound,
   Loader2,
+  Mail,
   MessageSquarePlus,
+  Send,
   ShieldCheck,
   Sparkles,
   TrendingUp,
   Users,
   XCircle,
 } from "lucide-react";
+import type { MailerStatus } from "@/lib/mailer";
 import {
   CUSTOM_MODULE_CATALOG,
   CustomModuleKey,
@@ -96,6 +99,7 @@ interface SuperSub {
 interface SuperAdminClientProps {
   adminUser: { id: string; fullName: string; email: string };
   isUsingDefaultPassword?: boolean;
+  mailerStatus: MailerStatus;
   totalUsers: number;
   initialChurches: SuperChurch[];
   initialSubscriptions: SuperSub[];
@@ -106,6 +110,7 @@ interface SuperAdminClientProps {
 export function SuperAdminClient({
   adminUser,
   isUsingDefaultPassword = false,
+  mailerStatus,
   totalUsers,
   initialChurches,
   initialSubscriptions,
@@ -113,6 +118,12 @@ export function SuperAdminClient({
   initialFeatureRequests,
 }: SuperAdminClientProps) {
   const [tab, setTab] = useState<SuperTab>("approvals");
+  const [adminProfile, setAdminProfile] = useState(adminUser);
+  const [profileName, setProfileName] = useState(adminUser.fullName);
+  const [profileEmail, setProfileEmail] = useState(adminUser.email);
+  const [profilePw, setProfilePw] = useState("");
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [sendingTestEmail, setSendingTestEmail] = useState(false);
   const [defaultPwWarning, setDefaultPwWarning] = useState(isUsingDefaultPassword);
   const [churches, setChurches] = useState(initialChurches);
   const [subs, setSubs] = useState(initialSubscriptions);
@@ -318,6 +329,57 @@ export function SuperAdminClient({
     }
   }
 
+  async function handleUpdateAdminProfile(e: React.FormEvent) {
+    e.preventDefault();
+    setSavingProfile(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/auth/update-profile", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fullName: profileName,
+          email: profileEmail,
+          currentPassword: profilePw,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Could not update Super Admin email/name.");
+      } else if (data.user) {
+        setAdminProfile(data.user);
+        setProfilePw("");
+        showNotice(
+          `Super Admin email updated to ${data.user.email}. System alerts will now go to this email.`
+        );
+      }
+    } finally {
+      setSavingProfile(false);
+    }
+  }
+
+  async function handleSendTestEmail() {
+    setSendingTestEmail(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/super-admin/test-email", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ toEmail: adminProfile.email }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Failed to send test email.");
+      } else {
+        showNotice(
+          data.message || `Test email sent to ${adminProfile.email}!`
+        );
+      }
+    } finally {
+      setSendingTestEmail(false);
+    }
+  }
+
   return (
     <div className="min-h-screen bg-[#090b10] pb-14 text-slate-100">
       {/* Header */}
@@ -339,8 +401,8 @@ export function SuperAdminClient({
                   Platform Super Admin Dashboard
                 </h1>
                 <p className="text-xs text-slate-400">
-                  App Owner: <strong className="text-[#e5b454]">{adminUser.fullName}</strong>{" "}
-                  ({adminUser.email})
+                  App Owner: <strong className="text-[#e5b454]">{adminProfile.fullName}</strong>{" "}
+                  ({adminProfile.email})
                 </p>
               </div>
             </div>
@@ -1144,12 +1206,148 @@ export function SuperAdminClient({
           </div>
         )}
 
-        {/* TAB 5: PLATFORM SECURITY & PASSWORD */}
+        {/* TAB 5: PLATFORM SECURITY & EMAIL / OTP */}
         {tab === "security" && (
           <div className="mx-auto max-w-2xl space-y-5">
+            {/* Brevo Email & OTP Card */}
+            <div className="rounded-3xl border border-white/10 bg-[#141821] p-6 space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h3 className="flex items-center gap-2 text-base font-bold text-white">
+                    <Mail className="h-4 w-4 text-[#e5b454]" />
+                    System Email &amp; 6-Digit OTP (Brevo)
+                  </h3>
+                  <p className="mt-1 text-xs text-slate-400">
+                    Powers Forgot Password OTP codes and automatic email alerts to{" "}
+                    <strong className="text-white">{adminProfile.email}</strong> for new churches,
+                    upgrade payments, and custom feature requests.
+                  </p>
+                </div>
+                <span
+                  className={`rounded-full px-3 py-1 text-[10px] font-extrabold uppercase ${
+                    mailerStatus.configured
+                      ? "bg-emerald-500/20 text-emerald-300"
+                      : "bg-amber-400/20 text-amber-300"
+                  }`}
+                >
+                  {mailerStatus.configured ? "Brevo Connected" : "Needs API Key"}
+                </span>
+              </div>
+
+              <div className="grid gap-2 rounded-2xl border border-white/10 bg-[#0b0e15] p-3.5 text-xs sm:grid-cols-2">
+                <div>
+                  <span className="text-[10px] font-bold uppercase text-slate-500">
+                    Sender Email (Brevo)
+                  </span>
+                  <p className="font-mono text-slate-200">{mailerStatus.senderEmail}</p>
+                </div>
+                <div>
+                  <span className="text-[10px] font-bold uppercase text-slate-500">
+                    Super Admin Alert Inbox
+                  </span>
+                  <p className="font-mono text-[#e5b454]">{adminProfile.email}</p>
+                </div>
+              </div>
+
+              {!mailerStatus.configured && (
+                <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs text-amber-200/90 space-y-1.5">
+                  <p className="font-bold text-amber-300">
+                    How to activate real Emails &amp; OTP (2 minutes):
+                  </p>
+                  <p>
+                    1. In Brevo, verify <code className="rounded bg-black/30 px-1">{mailerStatus.senderEmail}</code> under <strong>Senders &amp; IP</strong>, then copy an API key under <strong>SMTP &amp; API → API Keys</strong>.
+                  </p>
+                  <p>
+                    2. In Cloudflare Dashboard → <strong>Workers &amp; Pages → church-one → Settings → Variables and Secrets</strong>, add a Secret named{" "}
+                    <code className="rounded bg-black/30 px-1 font-bold text-white">BREVO_API_KEY</code>.
+                  </p>
+                  <p>
+                    3. Click <strong>Send Test Email</strong> below to verify delivery to your Gmail!
+                  </p>
+                </div>
+              )}
+
+              <button
+                type="button"
+                disabled={sendingTestEmail}
+                onClick={handleSendTestEmail}
+                className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#f0c76e] to-[#d49a35] px-5 py-2.5 text-xs font-extrabold text-[#090b10] disabled:opacity-60"
+              >
+                {sendingTestEmail ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Send className="h-4 w-4" />
+                )}
+                Send Test Email to {adminProfile.email}
+              </button>
+            </div>
+
+            {/* Update Super Admin Email & Name */}
+            <form
+              onSubmit={handleUpdateAdminProfile}
+              className="rounded-3xl border border-white/10 bg-[#141821] p-6 space-y-4"
+            >
+              <div>
+                <h3 className="flex items-center gap-2 text-base font-bold text-white">
+                  <Users className="h-4 w-4 text-[#e5b454]" />
+                  Super Admin Email &amp; Profile
+                </h3>
+                <p className="mt-1 text-xs text-slate-400">
+                  Update the email address used for Super Admin login and platform notifications.
+                </p>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-slate-300">
+                    Display Name
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={profileName}
+                    onChange={(e) => setProfileName(e.target.value)}
+                    className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#e5b454]"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-slate-300">
+                    Super Admin Email
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    value={profileEmail}
+                    onChange={(e) => setProfileEmail(e.target.value)}
+                    className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3.5 py-2.5 text-sm text-[#e5b454] outline-none focus:border-[#e5b454]"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-300">
+                  Confirm Current Password *
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={profilePw}
+                  onChange={(e) => setProfilePw(e.target.value)}
+                  placeholder="Enter your current password to save email changes"
+                  className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#e5b454]"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={savingProfile}
+                className="inline-flex items-center gap-2 rounded-xl border border-[#e5b454]/40 bg-[#e5b454]/15 px-5 py-2.5 text-xs font-extrabold text-[#e5b454] hover:bg-[#e5b454]/25 disabled:opacity-60"
+              >
+                {savingProfile && <Loader2 className="h-4 w-4 animate-spin" />}
+                Save Email &amp; Name
+              </button>
+            </form>
+
             <ChangePasswordCard
               title="Change Super Admin Password"
-              subtitle="Protects your Platform Super Admin account (admin@churchone.app) and automatically revokes all other sessions."
+              subtitle={`Protects your Platform Super Admin account (${adminProfile.email}) and automatically revokes all other sessions.`}
               onPasswordChanged={() => setDefaultPwWarning(false)}
             />
 

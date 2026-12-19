@@ -8,6 +8,7 @@ import {
   getChurchMembership,
   logAudit,
 } from "@/lib/tenant";
+import { notifySuperAdminFeatureRequest } from "@/lib/mailer";
 
 const createRequestSchema = z.object({
   title: z.string().trim().min(4, "Please enter a short feature title").max(140),
@@ -104,6 +105,16 @@ export async function POST(
       entityId: created.id,
       details: `Submitted custom feature request: "${created.title}" (${created.category})`,
     });
+
+    await notifySuperAdminFeatureRequest({
+      churchName: church.name,
+      slug: church.slug,
+      title: created.title,
+      category: created.category,
+      priority: created.priority,
+      description: created.description,
+      submittedByName: user.fullName,
+    }).catch(() => {});
 
     return NextResponse.json({ request: created }, { status: 201 });
   } catch (error) {

@@ -1,0 +1,123 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { prisma } from "@/lib/prisma";
+import { hashPassword } from "@/lib/auth";
+import { hashOtpCode } from "@/lib/mailer";
+import { checkRateLimit } from "@/lib/rate-limit";
+
+const resetSchema = z.object({
+  email: z.string().trim().email("Valid email address is required"),
+  code: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, "Please enter the 6-digit OTP code"),
+  newPassword: z
+    .string()
+    .min(8, "New password must be at least 8 characters")
+    .max(100),
+});
+
+export async function POST(request: Request) {
+  try {
+    const ip =
+      request.headers.get("cf-connecting-ip") ||
+      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+      "unknown";
+
+    const gate = checkRateLimit(`otp-verify:${ip}`, 10, 15 * 60 * 1000);
+    if (!gate.allowed) {
+      return NextResponse.json(
+        { error: "Too many verification attempts. Please wait and try again." },
+        { status: 429 }
+      );
+    }
+
+    const body = await request.json();
+    const parsed = resetSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message ?? "Invalid input" },
+        { status: 400 }
+      );
+    }
+
+    const email = parsed.data.email.toLowerCase();
+    const latestOtp = await prisma.emailOtp.findFirst({
+      where: {
+        email,
+        purpose: "PASSWORD_RESET",
+        usedAt: null,
+      },
+      orderBy: { createdAt: "desc" },
+    });
+
+    if (!latestOtp || latestOtp.expiresAt.getTime() < Date.now()) {
+      return NextResponse.json(
+        { error: "OTP code is invalid or expired. Please request a new code." },
+        { status: 400 }
+      );
+    }
+
+    if (latestOtp.attempts >= 5) {
+      await prisma.emailOtp.update({
+        where: { id: latestOtp.id },
+        data: { usedAt: new Date() },
+      });
+      return NextResponse.json(
+        { error: "Too many wrong attempts. Please request a new OTP code." },
+        { status: 400 }
+      );
+    }
+
+    const candidateHash = await hashOtpCode(email, parsed.data.code);
+    if (candidateHash !== latestOtp.codeHash) {
+      await prisma.emailOtp.update({
+        where: { id: latestOtp.id },
+        data: { attempts: { increment: 1 } },
+      });
+      return NextResponse.json(
+        { error: "Incorrect 6-digit OTP code. Please double-check your email." },
+        { status: 400 }
+      );
+    }
+
+    const user = await prisma.user.findUnique({
+      where: { email },
+      select: { id: true },
+    });
+    if (!user) {
+      return NextResponse.json(
+        { error: "Account not found." },
+        { status: 404 }
+      );
+    }
+
+    const newHash = await hashPassword(parsed.data.newPassword);
+
+    await prisma.$transaction([
+      prisma.user.update({
+        where: { id: user.id },
+        data: { passwordHash: newHash },
+      }),
+      prisma.emailOtp.update({
+        where: { id: latestOtp.id },
+        data: { usedAt: new Date() },
+      }),
+      prisma.session.deleteMany({
+        where: { userId: user.id },
+      }),
+    ]);
+
+    return NextResponse.json({
+      ok: true,
+      message:
+        "Password reset successful! You can now sign in with your new password.",
+    });
+  } catch (error) {
+    console.error("OTP password reset error:", error);
+    return NextResponse.json(
+      { error: "Failed to reset password." },
+      { status: 500 }
+    );
+  }
+}

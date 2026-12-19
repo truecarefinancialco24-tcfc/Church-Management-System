@@ -16,6 +16,7 @@ import {
   normalizePlanTier,
   PlanTier,
 } from "@/lib/plans";
+import { notifySuperAdminUpgradePayment } from "@/lib/mailer";
 
 const checkoutSchema = z.object({
   planTier: z.enum(["BASIC", "ADVANCE", "PRO"]),
@@ -201,6 +202,17 @@ export async function POST(
         pricing.discountPercent > 0 ? ", 30% OFF" : ""
       }) upgrade payment via ${method} — Ref: ${record.referenceNo} (PHP ${pricing.amount.toLocaleString()})`,
     });
+
+    await notifySuperAdminUpgradePayment({
+      churchName: church.name,
+      slug: church.slug,
+      planTier: targetTier,
+      billingCycle: targetCycle,
+      amount: pricing.amount,
+      paymentMethod: method,
+      referenceNo: record.referenceNo || "",
+      submittedByName: user.fullName,
+    }).catch(() => {});
 
     return NextResponse.json(
       {

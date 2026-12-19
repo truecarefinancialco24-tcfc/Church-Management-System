@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { logAudit } from "@/lib/tenant";
+import { sendUpgradeApprovedEmail } from "@/lib/mailer";
 
 const reviewSchema = z.object({
   action: z.enum(["APPROVE", "REJECT"]),
@@ -107,6 +108,17 @@ export async function PATCH(
       entityId: record.id,
       details: `Platform Admin approved & activated ${record.planTier} (${record.billingCycle}) — PHP ${record.amount.toLocaleString()}`,
     });
+
+    if (record.church.contactEmail) {
+      await sendUpgradeApprovedEmail({
+        toEmail: record.church.contactEmail,
+        churchName: record.church.name,
+        slug: record.church.slug,
+        planTier: record.planTier,
+        billingCycle: record.billingCycle,
+        expiresAt,
+      }).catch(() => {});
+    }
 
     return NextResponse.json({
       record: updatedRecord,

@@ -459,3 +459,16 @@ model AuditLog {
 
   @@index([churchId, createdAt])
 }
+
+model EmailOtp {
+  id        String    @id @default(cuid())
+  email     String
+  codeHash  String
+  purpose   String    @default("PASSWORD_RESET")
+  attempts  Int       @default(0)
+  usedAt    DateTime?
+  expiresAt DateTime
+  createdAt DateTime  @default(now())
+
+  @@index([email, purpose, createdAt])
+}

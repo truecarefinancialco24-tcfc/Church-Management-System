@@ -1,0 +1,422 @@
+import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { prisma } from "@/lib/prisma";
+
+interface BrevoEnvConfig {
+  apiKey: string;
+  senderEmail: string;
+  senderName: string;
+  appUrl: string;
+}
+
+export interface MailerStatus {
+  configured: boolean;
+  provider: "Brevo";
+  senderEmail: string;
+  senderName: string;
+}
+
+export interface SendEmailResult {
+  sent: boolean;
+  skipped?: boolean;
+  messageId?: string;
+  error?: string;
+}
+
+function readRuntimeEnv(key: string): string {
+  try {
+    const ctx = getCloudflareContext();
+    const env = ctx?.env as Record<string, unknown> | undefined;
+    const val = env?.[key];
+    if (typeof val === "string" && val.trim().length > 0) {
+      return val.trim();
+    }
+  } catch {
+    // Local Node runtime fallback
+  }
+  return (process.env[key] || "").trim();
+}
+
+function getBrevoConfig(): BrevoEnvConfig {
+  return {
+    apiKey: readRuntimeEnv("BREVO_API_KEY"),
+    senderEmail:
+      readRuntimeEnv("BREVO_SENDER_EMAIL") || "newbornchurch21@gmail.com",
+    senderName: readRuntimeEnv("BREVO_SENDER_NAME") || "ChurchOne",
+    appUrl:
+      readRuntimeEnv("APP_URL") || "https://church-one.fynx-ph.workers.dev",
+  };
+}
+
+export function getMailerStatus(): MailerStatus {
+  const cfg = getBrevoConfig();
+  return {
+    configured: cfg.apiKey.length > 0,
+    provider: "Brevo",
+    senderEmail: cfg.senderEmail,
+    senderName: cfg.senderName,
+  };
+}
+
+function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function wrapBrandedEmail(title: string, bodyHtml: string, appUrl: string): string {
+  return `<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8" /></head>
+<body style="margin:0;padding:0;background:#090b10;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#e2e8f0;">
+  <table width="100%" cellpadding="0" cellspacing="0" style="background:#090b10;padding:28px 14px;">
+    <tr>
+      <td align="center">
+        <table width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#141821;border:1px solid rgba(255,255,255,0.1);border-radius:20px;overflow:hidden;">
+          <tr>
+            <td style="padding:24px 28px;border-bottom:1px solid rgba(255,255,255,0.08);background:linear-gradient(135deg,#1d170c,#141821);">
+              <div style="font-size:18px;font-weight:800;letter-spacing:1.5px;color:#ffffff;">
+                CHURCH<span style="color:#e5b454;">ONE</span>
+              </div>
+              <div style="margin-top:4px;font-size:12px;color:#e5b454;">${escapeHtml(title)}</div>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:24px 28px;font-size:14px;line-height:1.6;color:#cbd5e1;">
+              ${bodyHtml}
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:18px 28px;border-top:1px solid rgba(255,255,255,0.08);font-size:11px;color:#64748b;text-align:center;">
+              Sent securely by <a href="${escapeHtml(appUrl)}" style="color:#e5b454;text-decoration:none;font-weight:700;">ChurchOne</a> • All-in-One Church Management Platform
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+}
+
+export async function sendEmail(params: {
+  to: string | string[];
+  subject: string;
+  html: string;
+  text?: string;
+}): Promise<SendEmailResult> {
+  const cfg = getBrevoConfig();
+  if (!cfg.apiKey) {
+    return {
+      sent: false,
+      skipped: true,
+      error: "BREVO_API_KEY is not configured yet.",
+    };
+  }
+
+  const recipients = (Array.isArray(params.to) ? params.to : [params.to])
+    .map((e) => e.trim())
+    .filter((e) => e.includes("@"))
+    .map((email) => ({ email }));
+
+  if (recipients.length === 0) {
+    return { sent: false, skipped: true, error: "No valid recipient email." };
+  }
+
+  try {
+    const res = await fetch("https://api.brevo.com/v3/smtp/email", {
+      method: "POST",
+      headers: {
+        "api-key": cfg.apiKey,
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify({
+        sender: {
+          name: cfg.senderName,
+          email: cfg.senderEmail,
+        },
+        to: recipients,
+        subject: params.subject,
+        htmlContent: params.html,
+        ...(params.text ? { textContent: params.text } : {}),
+      }),
+    });
+
+    const data = (await res.json().catch(() => ({}))) as {
+      messageId?: string;
+      message?: string;
+      code?: string;
+    };
+
+    if (!res.ok) {
+      return {
+        sent: false,
+        error: data.message || `Brevo API error (${res.status})`,
+      };
+    }
+
+    return { sent: true, messageId: data.messageId };
+  } catch (err) {
+    console.error("Brevo sendEmail error:", err);
+    return {
+      sent: false,
+      error: err instanceof Error ? err.message : "Network error sending email",
+    };
+  }
+}
+
+export function generateSixDigitOtp(): string {
+  const arr = new Uint32Array(1);
+  crypto.getRandomValues(arr);
+  const num = arr[0] % 1_000_000;
+  return String(num).padStart(6, "0");
+}
+
+export async function hashOtpCode(email: string, code: string): Promise<string> {
+  const payload = `${email.trim().toLowerCase()}:${code.trim()}:churchone-otp-v1`;
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(payload)
+  );
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+export async function getSuperAdminEmails(): Promise<string[]> {
+  try {
+    const admins = await prisma.user.findMany({
+      where: { isPlatformAdmin: true },
+      select: { email: true },
+    });
+    return admins.map((a) => a.email).filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+export async function sendOtpEmail(params: {
+  toEmail: string;
+  code: string;
+  purpose?: "PASSWORD_RESET" | "VERIFY_EMAIL";
+}): Promise<SendEmailResult> {
+  const cfg = getBrevoConfig();
+  const isReset = (params.purpose || "PASSWORD_RESET") === "PASSWORD_RESET";
+  const subject = isReset
+    ? `${params.code} — ChurchOne Password Reset OTP`
+    : `${params.code} — ChurchOne Verification Code`;
+
+  const bodyHtml = `
+    <p style="margin:0 0 12px;">Hello,</p>
+    <p style="margin:0 0 18px;">
+      ${
+        isReset
+          ? "We received a request to reset your ChurchOne password. Enter the 6-digit OTP code below to continue:"
+          : "Enter the 6-digit verification code below to confirm your ChurchOne email:"
+      }
+    </p>
+    <div style="margin:20px 0;padding:18px;text-align:center;background:#0b0e15;border:1px solid rgba(229,180,84,0.45);border-radius:14px;">
+      <span style="font-family:monospace;font-size:32px;font-weight:800;letter-spacing:10px;color:#e5b454;">${escapeHtml(
+        params.code
+      )}</span>
+    </div>
+    <p style="margin:0;font-size:12px;color:#94a3b8;">
+      This code expires in <strong>10 minutes</strong>. If you did not request this, you can safely ignore this email.
+    </p>
+  `;
+
+  return sendEmail({
+    to: params.toEmail,
+    subject,
+    html: wrapBrandedEmail(
+      isReset ? "Password Reset OTP" : "Email Verification OTP",
+      bodyHtml,
+      cfg.appUrl
+    ),
+    text: `Your ChurchOne OTP code is: ${params.code} (valid for 10 minutes).`,
+  });
+}
+
+export async function sendTestEmail(toEmail: string): Promise<SendEmailResult> {
+  const cfg = getBrevoConfig();
+  const bodyHtml = `
+    <p style="margin:0 0 12px;">Success! Your <strong>Brevo Transactional Email</strong> connection is active.</p>
+    <p style="margin:0 0 12px;">ChurchOne can now send:</p>
+    <ul style="margin:0 0 16px;padding-left:20px;">
+      <li>6-Digit Email OTP for Forgot Password &amp; account security</li>
+      <li>Super Admin alerts for new church signups, Advance/Pro upgrade payments &amp; custom feature requests</li>
+      <li>Church welcome &amp; subscription approval emails</li>
+    </ul>
+    <p style="margin:0;font-size:12px;color:#94a3b8;">
+      Sender: <strong>${escapeHtml(cfg.senderName)} &lt;${escapeHtml(cfg.senderEmail)}&gt;</strong>
+    </p>
+  `;
+
+  return sendEmail({
+    to: toEmail,
+    subject: "ChurchOne — Brevo Email & OTP Test Successful",
+    html: wrapBrandedEmail("Email & OTP System Connected", bodyHtml, cfg.appUrl),
+    text: "Success! Your ChurchOne Brevo Email & OTP integration is working.",
+  });
+}
+
+export async function notifySuperAdminNewChurch(params: {
+  churchName: string;
+  slug: string;
+  city?: string | null;
+  creatorName: string;
+  creatorEmail: string;
+}): Promise<void> {
+  const admins = await getSuperAdminEmails();
+  if (admins.length === 0) return;
+  const cfg = getBrevoConfig();
+  const churchUrl = `${cfg.appUrl}/c/${params.slug}`;
+
+  const bodyHtml = `
+    <p style="margin:0 0 12px;">A new church workspace has registered on <strong>ChurchOne</strong>:</p>
+    <div style="background:#0b0e15;border:1px solid rgba(255,255,255,0.08);border-radius:12px;padding:14px 16px;margin:14px 0;">
+      <p style="margin:0 0 6px;"><strong>Church:</strong> ${escapeHtml(params.churchName)}</p>
+      <p style="margin:0 0 6px;"><strong>Link:</strong> <a href="${escapeHtml(churchUrl)}" style="color:#e5b454;">${escapeHtml(churchUrl)}</a></p>
+      ${params.city ? `<p style="margin:0 0 6px;"><strong>City:</strong> ${escapeHtml(params.city)}</p>` : ""}
+      <p style="margin:0;"><strong>Created by:</strong> ${escapeHtml(params.creatorName)} (${escapeHtml(params.creatorEmail)})</p>
+    </div>
+    <p style="margin:14px 0 0;">
+      <a href="${escapeHtml(cfg.appUrl)}/super-admin" style="display:inline-block;background:#e5b454;color:#090b10;font-weight:800;text-decoration:none;padding:10px 18px;border-radius:10px;font-size:13px;">Open Super Admin Dashboard</a>
+    </p>
+  `;
+
+  await sendEmail({
+    to: admins,
+    subject: `New Church Registered: ${params.churchName}`,
+    html: wrapBrandedEmail("New Church Registration Alert", bodyHtml, cfg.appUrl),
+  });
+}
+
+export async function sendChurchWelcomeEmail(params: {
+  toEmail: string;
+  fullName: string;
+  churchName: string;
+  slug: string;
+}): Promise<void> {
+  const cfg = getBrevoConfig();
+  const churchUrl = `${cfg.appUrl}/c/${params.slug}`;
+  const bodyHtml = `
+    <p style="margin:0 0 12px;">Hi ${escapeHtml(params.fullName)},</p>
+    <p style="margin:0 0 14px;">Congratulations! Your church workspace <strong>${escapeHtml(
+      params.churchName
+    )}</strong> is now live on ChurchOne (6 Months Free Basic Starter).</p>
+    <p style="margin:14px 0;">
+      <a href="${escapeHtml(churchUrl)}" style="display:inline-block;background:#e5b454;color:#090b10;font-weight:800;text-decoration:none;padding:10px 18px;border-radius:10px;font-size:13px;">Open Your Church App</a>
+    </p>
+    <p style="margin:0;font-size:12px;color:#94a3b8;">Direct link: ${escapeHtml(churchUrl)}</p>
+  `;
+
+  await sendEmail({
+    to: params.toEmail,
+    subject: `Welcome to ChurchOne — ${params.churchName} is Live!`,
+    html: wrapBrandedEmail("Church Workspace Created", bodyHtml, cfg.appUrl),
+  });
+}
+
+export async function notifySuperAdminUpgradePayment(params: {
+  churchName: string;
+  slug: string;
+  planTier: string;
+  billingCycle: string;
+  amount: number;
+  paymentMethod: string;
+  referenceNo: string;
+  submittedByName: string;
+}): Promise<void> {
+  const admins = await getSuperAdminEmails();
+  if (admins.length === 0) return;
+  const cfg = getBrevoConfig();
+
+  const bodyHtml = `
+    <p style="margin:0 0 12px;">A church submitted a subscription upgrade payment awaiting your approval:</p>
+    <div style="background:#0b0e15;border:1px solid rgba(229,180,84,0.35);border-radius:12px;padding:14px 16px;margin:14px 0;">
+      <p style="margin:0 0 6px;"><strong>Church:</strong> ${escapeHtml(params.churchName)} (/c/${escapeHtml(params.slug)})</p>
+      <p style="margin:0 0 6px;"><strong>Plan:</strong> ${escapeHtml(params.planTier)} (${escapeHtml(params.billingCycle)})</p>
+      <p style="margin:0 0 6px;"><strong>Amount:</strong> PHP ${params.amount.toLocaleString()}</p>
+      <p style="margin:0 0 6px;"><strong>Payment:</strong> ${escapeHtml(params.paymentMethod)} • Ref: <code>${escapeHtml(params.referenceNo)}</code></p>
+      <p style="margin:0;"><strong>Submitted by:</strong> ${escapeHtml(params.submittedByName)}</p>
+    </div>
+    <p style="margin:14px 0 0;">
+      <a href="${escapeHtml(cfg.appUrl)}/super-admin" style="display:inline-block;background:#10b981;color:#090b10;font-weight:800;text-decoration:none;padding:10px 18px;border-radius:10px;font-size:13px;">Review &amp; Approve Payment</a>
+    </p>
+  `;
+
+  await sendEmail({
+    to: admins,
+    subject: `Upgrade Approval Needed: ${params.churchName} (${params.planTier} — PHP ${params.amount.toLocaleString()})`,
+    html: wrapBrandedEmail("Pending Upgrade Approval", bodyHtml, cfg.appUrl),
+  });
+}
+
+export async function sendUpgradeApprovedEmail(params: {
+  toEmail: string;
+  churchName: string;
+  slug: string;
+  planTier: string;
+  billingCycle: string;
+  expiresAt: Date;
+}): Promise<void> {
+  const cfg = getBrevoConfig();
+  const churchUrl = `${cfg.appUrl}/c/${params.slug}`;
+
+  const bodyHtml = `
+    <p style="margin:0 0 12px;">Great news! Your subscription payment for <strong>${escapeHtml(
+      params.churchName
+    )}</strong> has been verified and approved.</p>
+    <div style="background:#0b0e15;border:1px solid rgba(16,185,129,0.4);border-radius:12px;padding:14px 16px;margin:14px 0;">
+      <p style="margin:0 0 6px;"><strong>Active Plan:</strong> ${escapeHtml(params.planTier)} (${escapeHtml(params.billingCycle)})</p>
+      <p style="margin:0;"><strong>Valid Until:</strong> ${params.expiresAt.toDateString()}</p>
+    </div>
+    <p style="margin:14px 0 0;">
+      <a href="${escapeHtml(churchUrl)}" style="display:inline-block;background:#e5b454;color:#090b10;font-weight:800;text-decoration:none;padding:10px 18px;border-radius:10px;font-size:13px;">Open Your Upgraded Church App</a>
+    </p>
+  `;
+
+  await sendEmail({
+    to: params.toEmail,
+    subject: `${params.churchName} — ${params.planTier} Plan Activated!`,
+    html: wrapBrandedEmail("Subscription Approved & Active", bodyHtml, cfg.appUrl),
+  });
+}
+
+export async function notifySuperAdminFeatureRequest(params: {
+  churchName: string;
+  slug: string;
+  title: string;
+  category: string;
+  priority: string;
+  description: string;
+  submittedByName: string;
+}): Promise<void> {
+  const admins = await getSuperAdminEmails();
+  if (admins.length === 0) return;
+  const cfg = getBrevoConfig();
+
+  const bodyHtml = `
+    <p style="margin:0 0 12px;">A church submitted a new <strong>Custom Feature / Add-On Request</strong>:</p>
+    <div style="background:#0b0e15;border:1px solid rgba(255,255,255,0.1);border-radius:12px;padding:14px 16px;margin:14px 0;">
+      <p style="margin:0 0 6px;"><strong>Church:</strong> ${escapeHtml(params.churchName)} (/c/${escapeHtml(params.slug)})</p>
+      <p style="margin:0 0 6px;"><strong>Title:</strong> ${escapeHtml(params.title)}</p>
+      <p style="margin:0 0 6px;"><strong>Category / Priority:</strong> ${escapeHtml(params.category)} • ${escapeHtml(params.priority)}</p>
+      <p style="margin:0 0 6px;"><strong>From:</strong> ${escapeHtml(params.submittedByName)}</p>
+      <p style="margin:8px 0 0;white-space:pre-line;color:#cbd5e1;">${escapeHtml(params.description)}</p>
+    </div>
+    <p style="margin:14px 0 0;">
+      <a href="${escapeHtml(cfg.appUrl)}/super-admin" style="display:inline-block;background:#e5b454;color:#090b10;font-weight:800;text-decoration:none;padding:10px 18px;border-radius:10px;font-size:13px;">View in Feature Requests Inbox</a>
+    </p>
+  `;
+
+  await sendEmail({
+    to: admins,
+    subject: `Custom Feature Request: ${params.title} (${params.churchName})`,
+    html: wrapBrandedEmail("New Custom Feature Request", bodyHtml, cfg.appUrl),
+  });
+}

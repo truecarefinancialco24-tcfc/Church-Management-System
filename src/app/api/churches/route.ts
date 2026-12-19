@@ -8,6 +8,10 @@ import {
   slugifyChurchName,
 } from "@/lib/tenant";
 import { BASIC_FREE_DAYS } from "@/lib/plans";
+import {
+  notifySuperAdminNewChurch,
+  sendChurchWelcomeEmail,
+} from "@/lib/mailer";
 
 const createChurchSchema = z.object({
   name: z.string().trim().min(3, "Church name must be at least 3 characters").max(120),
@@ -192,6 +196,22 @@ export async function POST(request: Request) {
       entityId: church.id,
       details: `Created church workspace "${church.name}" (/c/${church.slug})`,
     });
+
+    await Promise.allSettled([
+      notifySuperAdminNewChurch({
+        churchName: church.name,
+        slug: church.slug,
+        city: church.city,
+        creatorName: user.fullName,
+        creatorEmail: user.email,
+      }),
+      sendChurchWelcomeEmail({
+        toEmail: user.email,
+        fullName: user.fullName,
+        churchName: church.name,
+        slug: church.slug,
+      }),
+    ]);
 
     return NextResponse.json({ church }, { status: 201 });
   } catch (error) {

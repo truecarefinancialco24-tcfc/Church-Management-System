@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, verifyPassword } from "@/lib/auth";
 import { parseCustomModules } from "@/lib/custom-modules";
+import { getMailerStatus } from "@/lib/mailer";
 import { SuperAdminClient } from "@/components/SuperAdminClient";
 
 export const dynamic = "force-dynamic";
@@ -69,6 +70,7 @@ export default async function SuperAdminPage() {
     <SuperAdminClient
       adminUser={{ id: user.id, fullName: user.fullName, email: user.email }}
       isUsingDefaultPassword={isUsingDefaultPassword}
+      mailerStatus={getMailerStatus()}
       totalUsers={totalUsers}
       initialChurches={churches.map((c) => ({
         id: c.id,
