@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import {
+  AlertTriangle,
   ArrowLeft,
   BadgeCheck,
   Building2,
@@ -11,6 +12,7 @@ import {
   CreditCard,
   Crown,
   ExternalLink,
+  KeyRound,
   Loader2,
   ShieldCheck,
   TrendingUp,
@@ -19,9 +21,10 @@ import {
 } from "lucide-react";
 import { formatCurrency, formatDate, formatDateTime } from "@/lib/format";
 import { ChurchEmblem } from "./ChurchEmblem";
+import { ChangePasswordCard } from "./ChangePasswordCard";
 import { PlatformPaymentSettings } from "./church-app/types";
 
-type SuperTab = "approvals" | "churches" | "payments" | "revenue";
+type SuperTab = "approvals" | "churches" | "payments" | "revenue" | "security";
 
 interface SuperChurch {
   id: string;
@@ -60,6 +63,7 @@ interface SuperSub {
 
 interface SuperAdminClientProps {
   adminUser: { id: string; fullName: string; email: string };
+  isUsingDefaultPassword?: boolean;
   totalUsers: number;
   initialChurches: SuperChurch[];
   initialSubscriptions: SuperSub[];
@@ -68,12 +72,14 @@ interface SuperAdminClientProps {
 
 export function SuperAdminClient({
   adminUser,
+  isUsingDefaultPassword = false,
   totalUsers,
   initialChurches,
   initialSubscriptions,
   initialSettings,
 }: SuperAdminClientProps) {
   const [tab, setTab] = useState<SuperTab>("approvals");
+  const [defaultPwWarning, setDefaultPwWarning] = useState(isUsingDefaultPassword);
   const [churches, setChurches] = useState(initialChurches);
   const [subs, setSubs] = useState(initialSubscriptions);
   const [settings, setSettings] = useState(initialSettings);
@@ -312,11 +318,52 @@ export function SuperAdminClient({
               <TrendingUp className="h-3.5 w-3.5" />
               Revenue &amp; Plan Mix
             </button>
+
+            <button
+              onClick={() => setTab("security")}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold transition ${
+                tab === "security"
+                  ? "bg-[#e5b454] text-[#090b10]"
+                  : defaultPwWarning
+                    ? "border border-rose-500/50 bg-rose-500/15 text-rose-300"
+                    : "bg-[#141821] text-slate-300 hover:bg-white/10"
+              }`}
+            >
+              <KeyRound className="h-3.5 w-3.5" />
+              Security
+              {defaultPwWarning && (
+                <span className="rounded-full bg-rose-500 px-1.5 py-0.5 text-[9px] font-extrabold text-white">
+                  !
+                </span>
+              )}
+            </button>
           </div>
         </div>
       </header>
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 space-y-6">
+        {defaultPwWarning && (
+          <div className="flex flex-col justify-between gap-3 rounded-2xl border border-rose-500/50 bg-rose-500/15 p-4 sm:flex-row sm:items-center">
+            <div className="flex items-start gap-3">
+              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-rose-400" />
+              <div className="text-xs">
+                <p className="font-extrabold text-rose-200">
+                  Security Action Required: Default Super Admin Password Detected
+                </p>
+                <p className="mt-0.5 text-rose-200/80">
+                  You are still using the initial default password. Change your Super Admin
+                  password now before sharing ChurchOne publicly.
+                </p>
+              </div>
+            </div>
+            <button
+              onClick={() => setTab("security")}
+              className="shrink-0 rounded-xl bg-rose-500 px-4 py-2 text-xs font-extrabold text-white hover:bg-rose-400"
+            >
+              Change Password Now
+            </button>
+          </div>
+        )}
         {/* Top Platform KPI Cards */}
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div className="rounded-2xl bg-gradient-to-br from-[#b47d2a] to-[#7c561a] p-5 text-white">
@@ -825,6 +872,38 @@ export function SuperAdminClient({
                     </div>
                   ))
               )}
+            </div>
+          </div>
+        )}
+
+        {/* TAB 5: PLATFORM SECURITY & PASSWORD */}
+        {tab === "security" && (
+          <div className="mx-auto max-w-2xl space-y-5">
+            <ChangePasswordCard
+              title="Change Super Admin Password"
+              subtitle="Protects your Platform Super Admin account (admin@churchone.app) and automatically revokes all other sessions."
+              onPasswordChanged={() => setDefaultPwWarning(false)}
+            />
+
+            <div className="rounded-3xl border border-white/10 bg-[#141821] p-5 space-y-2.5 text-xs">
+              <h3 className="flex items-center gap-2 text-sm font-bold text-white">
+                <ShieldCheck className="h-4 w-4 text-emerald-400" />
+                Production Launch Security Status
+              </h3>
+              <p className="text-emerald-300">
+                ✓ Public 1-Click Super Admin &amp; Demo logins are disabled in production
+              </p>
+              <p className="text-emerald-300">
+                ✓ Login brute-force rate limiting active (10 attempts / 15 min)
+              </p>
+              <p className="text-emerald-300">
+                ✓ HTTP Security Headers enabled (X-Frame-Options, nosniff, Referrer-Policy)
+              </p>
+              <p className={defaultPwWarning ? "text-amber-300" : "text-emerald-300"}>
+                {defaultPwWarning
+                  ? "⚠ Change your default Super Admin password above"
+                  : "✓ Custom Super Admin password configured"}
+              </p>
             </div>
           </div>
         )}

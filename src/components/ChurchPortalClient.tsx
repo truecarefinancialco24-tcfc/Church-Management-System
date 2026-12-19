@@ -202,7 +202,8 @@ export function ChurchPortalClient({
     screen === "prayers" ||
     screen === "devotionals" ||
     screen === "qrid" ||
-    screen === "billing";
+    screen === "billing" ||
+    screen === "security";
 
   return (
     <div className="min-h-screen bg-[#090b10] text-slate-100">
@@ -518,7 +519,8 @@ export function ChurchPortalClient({
             {(screen === "more" ||
               screen === "announcements" ||
               screen === "prayers" ||
-              screen === "qrid") && (
+              screen === "qrid" ||
+              screen === "security") && (
               <MoreView
                 screen={screen}
                 church={church}

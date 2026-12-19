@@ -11,7 +11,8 @@ export type AppScreen =
   | "prayers"
   | "devotionals"
   | "qrid"
-  | "billing";
+  | "billing"
+  | "security";
 
 export interface ChurchInfo {
   id: string;

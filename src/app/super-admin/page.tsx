@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, verifyPassword } from "@/lib/auth";
 import { SuperAdminClient } from "@/components/SuperAdminClient";
 
 export const dynamic = "force-dynamic";
@@ -14,35 +14,45 @@ export default async function SuperAdminPage() {
     redirect("/");
   }
 
-  const [churches, subscriptions, totalUsers, settings] = await Promise.all([
-    prisma.church.findMany({
-      include: {
-        _count: {
-          select: { memberships: true, lifeGroups: true, donations: true },
+  const [churches, subscriptions, totalUsers, settings, adminAuthRecord] =
+    await Promise.all([
+      prisma.church.findMany({
+        include: {
+          _count: {
+            select: { memberships: true, lifeGroups: true, donations: true },
+          },
         },
-      },
-      orderBy: { createdAt: "desc" },
-    }),
-    prisma.subscriptionRecord.findMany({
-      include: {
-        church: {
-          select: { id: true, name: true, slug: true, city: true, planTier: true },
+        orderBy: { createdAt: "desc" },
+      }),
+      prisma.subscriptionRecord.findMany({
+        include: {
+          church: {
+            select: { id: true, name: true, slug: true, city: true, planTier: true },
+          },
         },
-      },
-      orderBy: { createdAt: "desc" },
-      take: 100,
-    }),
-    prisma.user.count(),
-    prisma.platformSettings.upsert({
-      where: { id: "default" },
-      update: {},
-      create: { id: "default" },
-    }),
-  ]);
+        orderBy: { createdAt: "desc" },
+        take: 100,
+      }),
+      prisma.user.count(),
+      prisma.platformSettings.upsert({
+        where: { id: "default" },
+        update: {},
+        create: { id: "default" },
+      }),
+      prisma.user.findUnique({
+        where: { id: user.id },
+        select: { passwordHash: true },
+      }),
+    ]);
+
+  const isUsingDefaultPassword = adminAuthRecord
+    ? await verifyPassword("password123", adminAuthRecord.passwordHash)
+    : false;
 
   return (
     <SuperAdminClient
       adminUser={{ id: user.id, fullName: user.fullName, email: user.email }}
+      isUsingDefaultPassword={isUsingDefaultPassword}
       totalUsers={totalUsers}
       initialChurches={churches.map((c) => ({
         id: c.id,

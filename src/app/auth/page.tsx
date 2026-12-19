@@ -14,33 +14,23 @@ import {
 } from "lucide-react";
 import { ChurchEmblem } from "@/components/ChurchEmblem";
 
-const DEMO_ACCOUNTS = [
-  {
-    label: "Platform Super Admin — ChurchOne App Owner",
-    email: "admin@churchone.app",
-    password: "password123",
-    badge: "SUPER ADMIN",
-    redirect: "/super-admin",
-  },
+// Production-hardened: Demo login buttons are disabled in production
+// (NEXT_PUBLIC_ALLOW_DEMO_LOGIN !== "true") and NEVER include Super Admin.
+const ALLOW_DEMO_LOGIN = process.env.NEXT_PUBLIC_ALLOW_DEMO_LOGIN === "true";
+
+const LOCAL_PREVIEW_ACCOUNTS = [
   {
     label: "Ptr. Cris Gonzales — New Born Church (PRO)",
     email: "pastor.cris@newbornchurch.org",
     password: "password123",
-    badge: "SENIOR PASTOR",
+    badge: "DEMO PASTOR",
     redirect: "/c/new-born-church",
   },
   {
-    label: "Maria Santos — New Born Church",
-    email: "maria@newbornchurch.org",
-    password: "password123",
-    badge: "TREASURER",
-    redirect: "/c/new-born-church",
-  },
-  {
-    label: "Ptr. Juan — Grace Fellowship Cebu (BASIC FREE)",
+    label: "Ptr. Juan — Grace Fellowship Cebu (BASIC 6-MO FREE)",
     email: "pastor@gracecebu.org",
     password: "password123",
-    badge: "BASIC CHURCH",
+    badge: "DEMO BASIC",
     redirect: "/c/grace-cebu",
   },
 ];
@@ -81,7 +71,12 @@ function AuthFormInner() {
         setLoading(false);
         return;
       }
-      router.push(nextUrl);
+
+      // If Super Admin signs in from /auth without a specific redirect, go straight to /super-admin
+      const target =
+        searchParams.get("next") ||
+        (data.user?.isPlatformAdmin ? "/super-admin" : "/");
+      router.push(target);
       router.refresh();
     } catch {
       setError("Network error. Please try again.");
@@ -89,7 +84,7 @@ function AuthFormInner() {
     }
   }
 
-  async function handleDemoLogin(demo: (typeof DEMO_ACCOUNTS)[number]) {
+  async function handleDemoLogin(demo: (typeof LOCAL_PREVIEW_ACCOUNTS)[number]) {
     setError(null);
     setLoading(true);
     try {
@@ -122,7 +117,7 @@ function AuthFormInner() {
           Back to ChurchOne Hub
         </Link>
 
-        {/* Screen 1 Mockup-Inspired Login Card */}
+        {/* Production Clean Login Card */}
         <div className="rounded-3xl border border-white/10 bg-[#121620]/95 p-6 shadow-2xl sm:p-8">
           <div className="mb-6 flex flex-col items-center text-center">
             <ChurchEmblem color="#e5b454" size={64} />
@@ -202,7 +197,7 @@ function AuthFormInner() {
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="Email or Username"
+                placeholder="Email address"
                 className="w-full rounded-xl border border-white/10 bg-[#0b0e15] py-3 pl-10 pr-4 text-sm text-white placeholder:text-slate-500 outline-none focus:border-[#e5b454]"
               />
             </div>
@@ -237,39 +232,46 @@ function AuthFormInner() {
             </button>
           </form>
 
-          <p className="mt-6 text-center text-[11px] italic text-slate-400">
+          <div className="mt-5 flex items-center justify-center gap-1.5 text-[11px] text-slate-400">
+            <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
+            <span>Protected by encrypted sessions &amp; brute-force rate limiting</span>
+          </div>
+
+          <p className="mt-4 text-center text-[11px] italic text-slate-500">
             Different People. One Mission. • Reach • Develop • Deploy
           </p>
         </div>
 
-        {/* 1-Click Demo Logins */}
-        <div className="mt-5 rounded-3xl border border-white/10 bg-[#121620] p-5">
-          <div className="mb-2.5 flex items-center gap-2">
-            <ShieldCheck className="h-4 w-4 text-[#e5b454]" />
-            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-200">
-              1-Click Demo Login (Instant Preview)
-            </h2>
+        {/* Local-only Demo Switcher (Hidden in Production!) */}
+        {ALLOW_DEMO_LOGIN && (
+          <div className="mt-5 rounded-3xl border border-white/10 bg-[#121620] p-5">
+            <div className="mb-2.5 flex items-center gap-2">
+              <ShieldCheck className="h-4 w-4 text-[#e5b454]" />
+              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-200">
+                Local Development Demo Accounts
+              </h2>
+            </div>
+            <div className="space-y-2">
+              {LOCAL_PREVIEW_ACCOUNTS.map((demo) => (
+                <button
+                  key={demo.email}
+                  type="button"
+                  disabled={loading}
+                  onClick={() => handleDemoLogin(demo)}
+                  className="flex w-full items-center justify-between rounded-xl border border-white/10 bg-[#0b0e15] px-3.5 py-2.5 text-left transition hover:border-[#e5b454]/50"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-bold text-white">{demo.label}</p>
+                    <p className="truncate text-[11px] text-slate-400">{demo.email}</p>
+                  </div>
+                  <span className="ml-2 shrink-0 rounded-md bg-[#e5b454]/15 px-2 py-0.5 text-[10px] font-bold text-[#e5b454]">
+                    {demo.badge}
+                  </span>
+                </button>
+              ))}
+            </div>
           </div>
-          <div className="space-y-2">
-            {DEMO_ACCOUNTS.map((demo) => (
-              <button
-                key={demo.email}
-                type="button"
-                disabled={loading}
-                onClick={() => handleDemoLogin(demo)}
-                className="flex w-full items-center justify-between rounded-xl border border-white/10 bg-[#0b0e15] px-3.5 py-2.5 text-left transition hover:border-[#e5b454]/50"
-              >
-                <div className="min-w-0">
-                  <p className="truncate text-xs font-bold text-white">{demo.label}</p>
-                  <p className="truncate text-[11px] text-slate-400">{demo.email}</p>
-                </div>
-                <span className="ml-2 shrink-0 rounded-md bg-[#e5b454]/15 px-2 py-0.5 text-[10px] font-bold text-[#e5b454]">
-                  {demo.badge}
-                </span>
-              </button>
-            ))}
-          </div>
-        </div>
+        )}
       </div>
     </div>
   );

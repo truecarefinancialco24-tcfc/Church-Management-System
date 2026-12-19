@@ -17,6 +17,7 @@ import {
   HandHeart,
   Heart,
   HeartHandshake,
+  KeyRound,
   Loader2,
   Lock,
   LogOut,
@@ -27,6 +28,7 @@ import {
 } from "lucide-react";
 import { formatDate, ROLE_LABELS } from "@/lib/format";
 import { ChurchEmblem } from "../ChurchEmblem";
+import { ChangePasswordCard } from "../ChangePasswordCard";
 import { QrCodeCanvas } from "../QrCodeCanvas";
 import {
   AnnouncementItem,
@@ -599,6 +601,30 @@ export function MoreView({
   }
 
   // =========================================================================
+  // SUB-SCREEN: ACCOUNT SECURITY (CHANGE PASSWORD)
+  // =========================================================================
+  if (screen === "security") {
+    return (
+      <div className="space-y-4">
+        <button
+          onClick={() => onNavigate("more")}
+          className="inline-flex items-center gap-1.5 text-sm font-bold text-white"
+        >
+          <ArrowLeft className="h-4 w-4 text-[#e5b454]" /> Account Security
+        </button>
+
+        {user ? (
+          <ChangePasswordCard />
+        ) : (
+          <div className="rounded-2xl border border-white/10 bg-[#141821] p-6 text-center text-xs text-slate-400">
+            Please sign in to manage your account password.
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // =========================================================================
   // SCREEN 10: MORE / MENU (Mockup Screen 10)
   // =========================================================================
   const menuItems = [
@@ -644,6 +670,16 @@ export function MoreView({
       icon: QrCode,
       onClick: () => onNavigate("qrid"),
     },
+    ...(user
+      ? [
+          {
+            label: "Account Security (Change Password)",
+            sub: "Update your password & sign out other devices",
+            icon: KeyRound,
+            onClick: () => onNavigate("security"),
+          },
+        ]
+      : []),
   ];
 
   return (
