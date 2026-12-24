@@ -69,6 +69,9 @@ model Church {
   // Renewal reminder tracking (7D | 3D | 1D | GRACE | LOCKED)
   lastReminderStage  String?
   lastReminderSentAt DateTime?
+  // ACTIVE | FROZEN | ARCHIVED
+  accountStatus      String    @default("ACTIVE")
+  statusReason       String?
   createdAt          DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 

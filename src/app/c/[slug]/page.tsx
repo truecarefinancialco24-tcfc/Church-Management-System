@@ -219,6 +219,8 @@ export default async function ChurchPortalPage({
         planTier: church.planTier,
         billingCycle: church.billingCycle,
         planExpiresAt: church.planExpiresAt ? church.planExpiresAt.toISOString() : null,
+        accountStatus: church.accountStatus,
+        statusReason: church.statusReason,
         customModules,
       }}
       user={

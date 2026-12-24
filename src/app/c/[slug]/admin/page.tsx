@@ -33,9 +33,12 @@ export default async function ChurchAdminPage({
     redirect(`/c/${slug}`);
   }
 
-  // Enforce Option A Full Lock on Admin settings page too
+  // Enforce Frozen / Archived & Option A Full Lock on Admin settings page too
   const lifecycle = getSubscriptionLifecycle(church.planExpiresAt);
-  if (lifecycle.isLocked && !user.isPlatformAdmin) {
+  if (
+    (church.accountStatus !== "ACTIVE" || lifecycle.isLocked) &&
+    !user.isPlatformAdmin
+  ) {
     redirect(`/c/${slug}`);
   }
 

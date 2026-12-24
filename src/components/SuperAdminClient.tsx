@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
+  Archive,
   ArrowLeft,
   BadgeCheck,
   Building2,
@@ -17,9 +18,11 @@ import {
   Loader2,
   Mail,
   MessageSquarePlus,
+  RotateCcw,
   Search,
   Send,
   ShieldCheck,
+  Snowflake,
   Sparkles,
   Trash2,
   TrendingUp,
@@ -58,6 +61,8 @@ interface SuperChurch {
   billingCycle: string;
   planExpiresAt: string | null;
   isVerified: boolean;
+  accountStatus: string;
+  statusReason: string | null;
   customModules: CustomModulesConfig;
   memberCount: number;
   lifeGroupCount: number;
@@ -166,6 +171,12 @@ export function SuperAdminClient({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [savingSettings, setSavingSettings] = useState(false);
   const [savingPricing, setSavingPricing] = useState(false);
+  const [churchFilter, setChurchFilter] = useState<"ALL" | "ACTIVE" | "FROZEN" | "ARCHIVED">("ALL");
+  const [statusModalTarget, setStatusModalTarget] = useState<{
+    church: SuperChurch;
+    nextStatus: "FROZEN" | "ARCHIVED";
+  } | null>(null);
+  const [statusReasonDraft, setStatusReasonDraft] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<SuperChurch | null>(null);
   const [deleteConfirmSlug, setDeleteConfirmSlug] = useState("");
   const [sendFinalBackupOnDelete, setSendFinalBackupOnDelete] = useState(true);
@@ -261,6 +272,8 @@ export function SuperAdminClient({
       isVerified?: boolean;
       planTier?: string;
       billingCycle?: string;
+      accountStatus?: "ACTIVE" | "FROZEN" | "ARCHIVED";
+      statusReason?: string | null;
       customModules?: Partial<CustomModulesConfig>;
     }
   ) {
@@ -285,12 +298,18 @@ export function SuperAdminClient({
                   planTier: data.church.planTier,
                   billingCycle: data.church.billingCycle,
                   planExpiresAt: data.church.planExpiresAt,
+                  accountStatus: data.church.accountStatus,
+                  statusReason: data.church.statusReason,
                   customModules: parseCustomModules(data.church.customModules),
                 }
               : c
           )
         );
-        showNotice(`Updated ${data.church.name}.`);
+        showNotice(
+          patch.accountStatus
+            ? `${data.church.name} is now ${data.church.accountStatus}.`
+            : `Updated ${data.church.name}.`
+        );
       }
     } finally {
       setBusyId(null);
@@ -883,15 +902,24 @@ export function SuperAdminClient({
         )}
 
         {/* TAB 2: ALL CHURCHES DIRECTORY & OVERRIDES */}
-        {tab === "churches" && (
-          <div className="rounded-3xl border border-white/10 bg-[#141821] p-5">
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        {tab === "churches" && (() => {
+          const activeChCount = churches.filter((c) => c.accountStatus === "ACTIVE").length;
+          const frozenChCount = churches.filter((c) => c.accountStatus === "FROZEN").length;
+          const archivedChCount = churches.filter((c) => c.accountStatus === "ARCHIVED").length;
+          const visibleChurches =
+            churchFilter === "ALL"
+              ? churches
+              : churches.filter((c) => c.accountStatus === churchFilter);
+
+          return (
+          <div className="rounded-3xl border border-white/10 bg-[#141821] p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-bold text-white">
                   All Registered Churches on {settings.platformName}
                 </h2>
                 <p className="text-[11px] text-slate-400">
-                  Expired subscriptions pause automatically after a 3-day grace period.
+                  Manage plans, custom add-ons, or Freeze, Archive, Restore, and Delete church accounts.
                 </p>
               </div>
               <button
@@ -908,6 +936,37 @@ export function SuperAdminClient({
                 Send Due Renewal Reminders
               </button>
             </div>
+
+            {/* Status Filter Pills */}
+            <div className="flex flex-wrap gap-2">
+              {(
+                [
+                  { id: "ALL", label: `All (${churches.length})` },
+                  { id: "ACTIVE", label: `Active (${activeChCount})` },
+                  { id: "FROZEN", label: `Frozen (${frozenChCount})` },
+                  { id: "ARCHIVED", label: `Archived (${archivedChCount})` },
+                ] as const
+              ).map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setChurchFilter(f.id)}
+                  className={`rounded-xl px-3 py-1.5 text-[11px] font-extrabold transition ${
+                    churchFilter === f.id
+                      ? "bg-[#e5b454] text-[#090b10]"
+                      : "bg-[#0b0e15] text-slate-300 hover:bg-white/10"
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+
+            {visibleChurches.length === 0 ? (
+              <p className="rounded-2xl border border-dashed border-white/15 p-8 text-center text-xs text-slate-400">
+                No churches in this filter.
+              </p>
+            ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-white/10 text-[11px] uppercase text-slate-400">
@@ -922,7 +981,7 @@ export function SuperAdminClient({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/5">
-                  {churches.map((c) => {
+                  {visibleChurches.map((c) => {
                     const lc = getSubscriptionLifecycle(c.planExpiresAt);
                     return (
                     <tr key={c.id}>
@@ -930,10 +989,27 @@ export function SuperAdminClient({
                         <div className="flex items-center gap-2.5">
                           <ChurchEmblem color={c.primaryColor} size={28} />
                           <div>
-                            <p className="font-bold text-white">{c.name}</p>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <p className="font-bold text-white">{c.name}</p>
+                              {c.accountStatus === "FROZEN" && (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/20 px-2 py-0.5 text-[9px] font-extrabold uppercase text-sky-300">
+                                  <Snowflake className="h-2.5 w-2.5" /> Frozen
+                                </span>
+                              )}
+                              {c.accountStatus === "ARCHIVED" && (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2 py-0.5 text-[9px] font-extrabold uppercase text-amber-300">
+                                  <Archive className="h-2.5 w-2.5" /> Archived
+                                </span>
+                              )}
+                            </div>
                             <p className="font-mono text-[11px] text-slate-400">
                               /c/{c.slug} {c.city ? `• ${c.city}` : ""}
                             </p>
+                            {c.statusReason && c.accountStatus !== "ACTIVE" && (
+                              <p className="mt-0.5 text-[10px] italic text-slate-400">
+                                Note: {c.statusReason}
+                              </p>
+                            )}
                           </div>
                         </div>
                       </td>
@@ -1064,7 +1140,7 @@ export function SuperAdminClient({
                         </div>
                       </td>
                       <td className="py-3.5">
-                        <div className="flex flex-wrap items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <Link
                             href={`/c/${c.slug}`}
                             className="inline-flex items-center gap-1 rounded-lg border border-[#e5b454]/30 bg-[#e5b454]/10 px-2.5 py-1 text-[11px] font-bold text-[#e5b454] hover:bg-[#e5b454]/20"
@@ -1074,14 +1150,81 @@ export function SuperAdminClient({
                           <a
                             href={`/api/churches/${c.slug}/backup`}
                             title="Download full church backup (.json)"
-                            className="inline-flex items-center gap-1 rounded-lg border border-sky-500/30 bg-sky-500/10 px-2 py-1 text-[11px] font-bold text-sky-300 hover:bg-sky-500/20"
+                            className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2 py-1 text-[11px] font-bold text-slate-200 hover:bg-white/10"
                           >
                             <Download className="h-3 w-3" />
                             Backup
                           </a>
+
+                          {c.accountStatus === "FROZEN" ? (
+                            <button
+                              type="button"
+                              disabled={busyId === c.id}
+                              onClick={() =>
+                                handleChurchPatch(c.id, {
+                                  accountStatus: "ACTIVE",
+                                  statusReason: null,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2 py-1 text-[11px] font-bold text-emerald-300 hover:bg-emerald-500/25"
+                            >
+                              <RotateCcw className="h-3 w-3" />
+                              Unfreeze
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={busyId === c.id}
+                              onClick={() => {
+                                setStatusModalTarget({
+                                  church: c,
+                                  nextStatus: "FROZEN",
+                                });
+                                setStatusReasonDraft(c.statusReason || "");
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg border border-sky-500/35 bg-sky-500/10 px-2 py-1 text-[11px] font-bold text-sky-300 hover:bg-sky-500/20"
+                            >
+                              <Snowflake className="h-3 w-3" />
+                              Freeze
+                            </button>
+                          )}
+
+                          {c.accountStatus === "ARCHIVED" ? (
+                            <button
+                              type="button"
+                              disabled={busyId === c.id}
+                              onClick={() =>
+                                handleChurchPatch(c.id, {
+                                  accountStatus: "ACTIVE",
+                                  statusReason: null,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2 py-1 text-[11px] font-bold text-emerald-300 hover:bg-emerald-500/25"
+                            >
+                              <RotateCcw className="h-3 w-3" />
+                              Restore
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={busyId === c.id}
+                              onClick={() => {
+                                setStatusModalTarget({
+                                  church: c,
+                                  nextStatus: "ARCHIVED",
+                                });
+                                setStatusReasonDraft(c.statusReason || "");
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2 py-1 text-[11px] font-bold text-amber-300 hover:bg-amber-500/20"
+                            >
+                              <Archive className="h-3 w-3" />
+                              Archive
+                            </button>
+                          )}
+
                           <button
                             type="button"
-                            title="Delete church workspace"
+                            title="Permanently delete church workspace"
                             onClick={() => {
                               setDeleteTarget(c);
                               setDeleteConfirmSlug("");
@@ -1100,8 +1243,10 @@ export function SuperAdminClient({
                 </tbody>
               </table>
             </div>
+            )}
           </div>
-        )}
+          );
+        })()}
 
         {/* TAB 2A: ALL PLATFORM USERS DIRECTORY */}
         {tab === "users" && (() => {
@@ -1883,6 +2028,104 @@ export function SuperAdminClient({
           </div>
         )}
       </main>
+
+      {/* FREEZE / ARCHIVE MODAL */}
+      {statusModalTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              await handleChurchPatch(statusModalTarget.church.id, {
+                accountStatus: statusModalTarget.nextStatus,
+                statusReason: statusReasonDraft.trim() || null,
+              });
+              setStatusModalTarget(null);
+              setStatusReasonDraft("");
+            }}
+            className="w-full max-w-md space-y-4 rounded-3xl border border-white/15 bg-[#141821] p-6 shadow-2xl"
+          >
+            <div className="flex items-start gap-3">
+              <div
+                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl ${
+                  statusModalTarget.nextStatus === "FROZEN"
+                    ? "bg-sky-500/20 text-sky-300"
+                    : "bg-amber-500/20 text-amber-300"
+                }`}
+              >
+                {statusModalTarget.nextStatus === "FROZEN" ? (
+                  <Snowflake className="h-5 w-5" />
+                ) : (
+                  <Archive className="h-5 w-5" />
+                )}
+              </div>
+              <div>
+                <h3 className="text-base font-extrabold text-white">
+                  {statusModalTarget.nextStatus === "FROZEN"
+                    ? "Freeze Church Account?"
+                    : "Archive Church Workspace?"}
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-400">
+                  {statusModalTarget.nextStatus === "FROZEN" ? (
+                    <>
+                      Temporarily freezes <strong className="text-white">{statusModalTarget.church.name}</strong> and hides it from the public directory. All data stays 100% safe and you can <strong>Unfreeze</strong> anytime.
+                    </>
+                  ) : (
+                    <>
+                      Moves <strong className="text-white">{statusModalTarget.church.name}</strong> to Archived status without deleting any records. Pastors can still download backups and you can <strong>Restore</strong> anytime.
+                    </>
+                  )}
+                </p>
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-bold text-slate-300">
+                Optional Note / Reason (shown to church leadership)
+              </label>
+              <input
+                type="text"
+                value={statusReasonDraft}
+                onChange={(e) => setStatusReasonDraft(e.target.value)}
+                placeholder={
+                  statusModalTarget.nextStatus === "FROZEN"
+                    ? "e.g., Temporary hold pending payment verification"
+                    : "e.g., Archived per Pastor request — records preserved"
+                }
+                className="w-full rounded-xl border border-white/15 bg-[#0b0e15] px-3.5 py-2.5 text-xs text-white outline-none focus:border-[#e5b454]"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setStatusModalTarget(null);
+                  setStatusReasonDraft("");
+                }}
+                className="rounded-xl border border-white/15 px-4 py-2 text-xs font-bold text-slate-300 hover:bg-white/5"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={busyId === statusModalTarget.church.id}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold text-[#090b10] disabled:opacity-50 ${
+                  statusModalTarget.nextStatus === "FROZEN"
+                    ? "bg-sky-400 hover:bg-sky-300"
+                    : "bg-amber-400 hover:bg-amber-300"
+                }`}
+              >
+                {busyId === statusModalTarget.church.id && (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                )}
+                {statusModalTarget.nextStatus === "FROZEN"
+                  ? "Confirm Freeze"
+                  : "Confirm Archive"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* SAFE DELETE CHURCH CONFIRMATION MODAL */}
       {deleteTarget && (

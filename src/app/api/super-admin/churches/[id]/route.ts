@@ -10,6 +10,8 @@ const adminChurchPatchSchema = z.object({
   isVerified: z.boolean().optional(),
   planTier: z.enum(["BASIC", "ADVANCE", "PRO"]).optional(),
   billingCycle: z.enum(["MONTHLY", "YEARLY"]).optional(),
+  accountStatus: z.enum(["ACTIVE", "FROZEN", "ARCHIVED"]).optional(),
+  statusReason: z.string().trim().max(300).nullable().optional(),
   customModules: z
     .object({
       sermonsHub: z.boolean().optional(),
@@ -63,6 +65,17 @@ export async function PATCH(
         ...(parsed.data.isVerified !== undefined
           ? { isVerified: parsed.data.isVerified }
           : {}),
+        ...(parsed.data.accountStatus !== undefined
+          ? {
+              accountStatus: parsed.data.accountStatus,
+              statusReason:
+                parsed.data.accountStatus === "ACTIVE"
+                  ? null
+                  : parsed.data.statusReason ?? church.statusReason,
+            }
+          : parsed.data.statusReason !== undefined
+            ? { statusReason: parsed.data.statusReason }
+            : {}),
         ...(nextModules !== undefined ? { customModules: nextModules } : {}),
         ...(parsed.data.planTier !== undefined
           ? {
@@ -87,7 +100,7 @@ export async function PATCH(
       action: "PLATFORM_ADMIN_UPDATED_CHURCH",
       entityType: "Church",
       entityId: church.id,
-      details: `Super Admin updated church (Verified: ${updated.isVerified}, Plan: ${updated.planTier}/${updated.billingCycle}, Add-Ons: ${updated.customModules})`,
+      details: `Super Admin updated church (Status: ${updated.accountStatus}, Verified: ${updated.isVerified}, Plan: ${updated.planTier}/${updated.billingCycle}, Add-Ons: ${updated.customModules})`,
     });
 
     return NextResponse.json({ church: updated });

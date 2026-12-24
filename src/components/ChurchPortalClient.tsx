@@ -43,6 +43,7 @@ import { MoreView } from "./church-app/MoreView";
 import { BillingView } from "./church-app/BillingView";
 import { UpgradeGateCard } from "./church-app/UpgradeGateCard";
 import { SubscriptionLockedScreen } from "./church-app/SubscriptionLockedScreen";
+import { AccountStatusScreen } from "./church-app/AccountStatusScreen";
 import { SermonsView } from "./church-app/SermonsView";
 import { BookingsView } from "./church-app/BookingsView";
 import { FeatureRequestView } from "./church-app/FeatureRequestView";
@@ -171,6 +172,18 @@ export function ChurchPortalClient({
     } else {
       setSubscriptions((prev) => [updated.record, ...prev]);
     }
+  }
+
+  // FREEZE / ARCHIVE CHECK: Immediate pause with data preserved
+  if (church.accountStatus === "FROZEN" || church.accountStatus === "ARCHIVED") {
+    return (
+      <AccountStatusScreen
+        church={church}
+        user={user}
+        canManageChurch={permissions.canManageChurch}
+        isPlatformAdmin={isPlatformAdmin}
+      />
+    );
   }
 
   // OPTION A FULL LOCK: Block church workspace once grace period expires

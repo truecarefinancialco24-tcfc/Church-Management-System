@@ -37,6 +37,8 @@ export interface ChurchInfo {
   planTier: string;
   billingCycle: string;
   planExpiresAt: string | null;
+  accountStatus: string;
+  statusReason: string | null;
   customModules: CustomModulesConfig;
 }
 

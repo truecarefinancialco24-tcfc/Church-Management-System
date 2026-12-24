@@ -117,6 +117,8 @@ export default async function SuperAdminPage() {
         billingCycle: c.billingCycle,
         planExpiresAt: c.planExpiresAt ? c.planExpiresAt.toISOString() : null,
         isVerified: c.isVerified,
+        accountStatus: c.accountStatus,
+        statusReason: c.statusReason,
         customModules: parseCustomModules(c.customModules),
         memberCount: c._count.memberships,
         lifeGroupCount: c._count.lifeGroups,

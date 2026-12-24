@@ -224,7 +224,11 @@ export default async function HomePage() {
 
           <ChurchDirectoryClient
             churches={churches
-              .filter((c) => !parseCustomModules(c.customModules).privateDirectory)
+              .filter(
+                (c) =>
+                  c.accountStatus === "ACTIVE" &&
+                  !parseCustomModules(c.customModules).privateDirectory
+              )
               .map((c) => ({
                 id: c.id,
                 name: c.name,
