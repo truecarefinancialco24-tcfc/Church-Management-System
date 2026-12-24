@@ -606,9 +606,16 @@ export function ChurchPortalClient({
             {screen === "reports" &&
               (activePlan.features.reports ? (
                 <ReportsView
+                  church={church}
                   churchSlug={church.slug}
                   members={members}
+                  groups={groups}
                   records={attendance}
+                  donations={donations}
+                  expenses={expenses}
+                  canManageChurch={permissions.canManageChurch}
+                  canManageFinance={permissions.canManageFinance}
+                  defaultBackupEmail={church.contactEmail || user?.email || ""}
                 />
               ) : (
                 <UpgradeGateCard

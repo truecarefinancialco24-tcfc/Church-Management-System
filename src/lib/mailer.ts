@@ -673,3 +673,139 @@ export async function sendRenewalReminderEmail(params: {
     text: `${params.churchName} (${params.planTier}) renewal notice. Open ${churchUrl} to renew.`,
   });
 }
+
+export async function sendChurchBackupEmail(params: {
+  toEmail: string;
+  churchName: string;
+  slug: string;
+  city?: string | null;
+  planTier: string;
+  summary: {
+    totalMembers: number;
+    totalLifeGroups: number;
+    totalEvents: number;
+    totalAttendanceRecords: number;
+    verifiedIncome: number;
+    totalExpenses: number;
+    netBalance: number;
+  };
+  memberRows: Array<{
+    fullName: string;
+    email: string;
+    phone: string | null;
+    role: string;
+    memberStatus: string;
+  }>;
+  recentDonations: Array<{
+    donorName: string;
+    amount: number;
+    fundName: string;
+    status: string;
+    createdAt: string;
+  }>;
+  isFinalBeforeDelete?: boolean;
+}): Promise<SendEmailResult> {
+  const cfg = getMailerConfig();
+  const churchUrl = `${cfg.appUrl}/c/${params.slug}`;
+  const dateLabel = new Date().toDateString();
+
+  const memberTableRows = params.memberRows
+    .slice(0, 100)
+    .map(
+      (m) =>
+        `<tr>
+          <td style="padding:6px 8px;border-bottom:1px solid rgba(255,255,255,0.08);color:#fff;">${escapeHtml(m.fullName)}</td>
+          <td style="padding:6px 8px;border-bottom:1px solid rgba(255,255,255,0.08);color:#cbd5e1;">${escapeHtml(m.email)}</td>
+          <td style="padding:6px 8px;border-bottom:1px solid rgba(255,255,255,0.08);color:#e5b454;">${escapeHtml(m.role)}</td>
+          <td style="padding:6px 8px;border-bottom:1px solid rgba(255,255,255,0.08);color:#94a3b8;">${escapeHtml(m.memberStatus)}</td>
+        </tr>`
+    )
+    .join("");
+
+  const donationRowsHtml = params.recentDonations
+    .slice(0, 50)
+    .map(
+      (d) =>
+        `<tr>
+          <td style="padding:6px 8px;border-bottom:1px solid rgba(255,255,255,0.08);color:#fff;">${escapeHtml(d.donorName)}</td>
+          <td style="padding:6px 8px;border-bottom:1px solid rgba(255,255,255,0.08);color:#cbd5e1;">${escapeHtml(d.fundName)}</td>
+          <td style="padding:6px 8px;border-bottom:1px solid rgba(255,255,255,0.08);color:#10b981;font-weight:700;">PHP ${d.amount.toLocaleString()}</td>
+          <td style="padding:6px 8px;border-bottom:1px solid rgba(255,255,255,0.08);color:#94a3b8;">${escapeHtml(d.status)}</td>
+        </tr>`
+    )
+    .join("");
+
+  const bodyHtml = `
+    <p style="margin:0 0 10px;">
+      ${
+        params.isFinalBeforeDelete
+          ? `Here is the <strong>Final Archive &amp; Backup Report</strong> for <strong>${escapeHtml(params.churchName)}</strong> generated on ${escapeHtml(dateLabel)} prior to workspace deletion.`
+          : `Here is your <strong>Church Executive Backup &amp; Summary Report</strong> for <strong>${escapeHtml(params.churchName)}</strong> (${escapeHtml(dateLabel)}). You can save or archive this email directly in Gmail / Google Drive.`
+      }
+    </p>
+
+    <div style="background:#0b0e15;border:1px solid rgba(229,180,84,0.35);border-radius:12px;padding:14px 16px;margin:14px 0;">
+      <p style="margin:0 0 6px;"><strong>Church:</strong> ${escapeHtml(params.churchName)}${params.city ? ` (${escapeHtml(params.city)})` : ""} • ${escapeHtml(params.planTier)}</p>
+      <p style="margin:0 0 6px;"><strong>Members:</strong> ${params.summary.totalMembers} • <strong>Life Groups:</strong> ${params.summary.totalLifeGroups} • <strong>Events:</strong> ${params.summary.totalEvents}</p>
+      <p style="margin:0 0 6px;"><strong>Attendance Records:</strong> ${params.summary.totalAttendanceRecords}</p>
+      <p style="margin:0;"><strong>Verified Giving:</strong> PHP ${params.summary.verifiedIncome.toLocaleString()} • <strong>Expenses:</strong> PHP ${params.summary.totalExpenses.toLocaleString()} • <strong>Net Balance:</strong> <span style="color:#10b981;font-weight:700;">PHP ${params.summary.netBalance.toLocaleString()}</span></p>
+    </div>
+
+    ${
+      memberTableRows
+        ? `<h3 style="margin:18px 0 8px;font-size:13px;color:#e5b454;">Members Directory (${params.memberRows.length})</h3>
+           <table width="100%" cellpadding="0" cellspacing="0" style="font-size:11px;border-collapse:collapse;background:#0b0e15;border-radius:10px;overflow:hidden;">
+             <thead>
+               <tr style="text-align:left;color:#94a3b8;background:#111520;">
+                 <th style="padding:7px 8px;">Name</th>
+                 <th style="padding:7px 8px;">Email</th>
+                 <th style="padding:7px 8px;">Role</th>
+                 <th style="padding:7px 8px;">Status</th>
+               </tr>
+             </thead>
+             <tbody>${memberTableRows}</tbody>
+           </table>`
+        : ""
+    }
+
+    ${
+      donationRowsHtml
+        ? `<h3 style="margin:18px 0 8px;font-size:13px;color:#e5b454;">Giving &amp; Financial Records (${params.recentDonations.length})</h3>
+           <table width="100%" cellpadding="0" cellspacing="0" style="font-size:11px;border-collapse:collapse;background:#0b0e15;border-radius:10px;overflow:hidden;">
+             <thead>
+               <tr style="text-align:left;color:#94a3b8;background:#111520;">
+                 <th style="padding:7px 8px;">Donor</th>
+                 <th style="padding:7px 8px;">Fund</th>
+                 <th style="padding:7px 8px;">Amount</th>
+                 <th style="padding:7px 8px;">Status</th>
+               </tr>
+             </thead>
+             <tbody>${donationRowsHtml}</tbody>
+           </table>`
+        : ""
+    }
+
+    ${
+      !params.isFinalBeforeDelete
+        ? `<p style="margin:18px 0 0;">
+             <a href="${escapeHtml(churchUrl)}" style="display:inline-block;background:#e5b454;color:#090b10;font-weight:800;text-decoration:none;padding:10px 18px;border-radius:10px;font-size:12px;">Open ${escapeHtml(params.churchName)} App</a>
+           </p>`
+        : ""
+    }
+  `;
+
+  return sendEmail({
+    to: params.toEmail,
+    subject: params.isFinalBeforeDelete
+      ? `Final Backup Archive — ${params.churchName} (${dateLabel})`
+      : `ChurchOne Backup & Report — ${params.churchName} (${dateLabel})`,
+    html: wrapBrandedEmail(
+      params.isFinalBeforeDelete
+        ? "Final Church Archive Backup"
+        : "Church Data Backup & Report",
+      bodyHtml,
+      cfg.appUrl
+    ),
+    text: `${params.churchName} Backup (${dateLabel}) — Members: ${params.summary.totalMembers}, Verified Giving: PHP ${params.summary.verifiedIncome.toLocaleString()}, Expenses: PHP ${params.summary.totalExpenses.toLocaleString()}.`,
+  });
+}

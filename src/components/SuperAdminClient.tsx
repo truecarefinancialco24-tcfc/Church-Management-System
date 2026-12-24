@@ -11,6 +11,7 @@ import {
   Clock,
   CreditCard,
   Crown,
+  Download,
   ExternalLink,
   KeyRound,
   Loader2,
@@ -20,6 +21,7 @@ import {
   Send,
   ShieldCheck,
   Sparkles,
+  Trash2,
   TrendingUp,
   Users,
   XCircle,
@@ -164,6 +166,10 @@ export function SuperAdminClient({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [savingSettings, setSavingSettings] = useState(false);
   const [savingPricing, setSavingPricing] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<SuperChurch | null>(null);
+  const [deleteConfirmSlug, setDeleteConfirmSlug] = useState("");
+  const [sendFinalBackupOnDelete, setSendFinalBackupOnDelete] = useState(true);
+  const [deletingChurch, setDeletingChurch] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -464,6 +470,44 @@ export function SuperAdminClient({
     } finally {
       setBusyId(null);
       setSendingBatchReminders(false);
+    }
+  }
+
+  async function handleConfirmDeleteChurch(e: React.FormEvent) {
+    e.preventDefault();
+    if (!deleteTarget) return;
+    setDeletingChurch(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/super-admin/churches/${deleteTarget.id}`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          confirmSlug: deleteConfirmSlug.trim(),
+          sendFinalBackup: sendFinalBackupOnDelete,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Could not delete church.");
+      } else {
+        setChurches((prev) => prev.filter((c) => c.id !== deleteTarget.id));
+        setSubs((prev) => prev.filter((s) => s.churchId !== deleteTarget.id));
+        setFeatureRequests((prev) =>
+          prev.filter((r) => r.churchId !== deleteTarget.id)
+        );
+        setUsers((prev) =>
+          prev.map((u) => ({
+            ...u,
+            churches: u.churches.filter((ch) => ch.id !== deleteTarget.id),
+          }))
+        );
+        showNotice(data.message || `Deleted "${deleteTarget.name}".`);
+        setDeleteTarget(null);
+        setDeleteConfirmSlug("");
+      }
+    } finally {
+      setDeletingChurch(false);
     }
   }
 
@@ -874,7 +918,7 @@ export function SuperAdminClient({
                     <th className="pb-2.5 pr-4">Verified Badge</th>
                     <th className="pb-2.5 pr-4">Plan Override</th>
                     <th className="pb-2.5 pr-4">Exclusive Custom Add-Ons</th>
-                    <th className="pb-2.5">Visit</th>
+                    <th className="pb-2.5">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/5">
@@ -1020,12 +1064,35 @@ export function SuperAdminClient({
                         </div>
                       </td>
                       <td className="py-3.5">
-                        <Link
-                          href={`/c/${c.slug}`}
-                          className="inline-flex items-center gap-1 text-xs font-bold text-[#e5b454] hover:underline"
-                        >
-                          Open <ExternalLink className="h-3 w-3" />
-                        </Link>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Link
+                            href={`/c/${c.slug}`}
+                            className="inline-flex items-center gap-1 rounded-lg border border-[#e5b454]/30 bg-[#e5b454]/10 px-2.5 py-1 text-[11px] font-bold text-[#e5b454] hover:bg-[#e5b454]/20"
+                          >
+                            Open <ExternalLink className="h-3 w-3" />
+                          </Link>
+                          <a
+                            href={`/api/churches/${c.slug}/backup`}
+                            title="Download full church backup (.json)"
+                            className="inline-flex items-center gap-1 rounded-lg border border-sky-500/30 bg-sky-500/10 px-2 py-1 text-[11px] font-bold text-sky-300 hover:bg-sky-500/20"
+                          >
+                            <Download className="h-3 w-3" />
+                            Backup
+                          </a>
+                          <button
+                            type="button"
+                            title="Delete church workspace"
+                            onClick={() => {
+                              setDeleteTarget(c);
+                              setDeleteConfirmSlug("");
+                              setSendFinalBackupOnDelete(true);
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/10 px-2 py-1 text-[11px] font-bold text-rose-300 hover:bg-rose-500/20"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                            Delete
+                          </button>
+                        </div>
                       </td>
                     </tr>
                     );
@@ -1816,6 +1883,90 @@ export function SuperAdminClient({
           </div>
         )}
       </main>
+
+      {/* SAFE DELETE CHURCH CONFIRMATION MODAL */}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+          <form
+            onSubmit={handleConfirmDeleteChurch}
+            className="w-full max-w-md space-y-4 rounded-3xl border border-rose-500/40 bg-[#141821] p-6 shadow-2xl"
+          >
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-rose-500/20 text-rose-400">
+                <Trash2 className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-extrabold text-white">
+                  Delete Church Workspace?
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-400">
+                  This permanently deletes <strong className="text-white">{deleteTarget.name}</strong>{" "}
+                  (<code className="text-rose-300">/c/{deleteTarget.slug}</code>) and all its
+                  church records ({deleteTarget.memberCount} member
+                  {deleteTarget.memberCount === 1 ? "" : "s"}, {deleteTarget.lifeGroupCount} life
+                  groups, finances, events, attendance). User login accounts remain intact.
+                </p>
+              </div>
+            </div>
+
+            <label className="flex items-start gap-2.5 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={sendFinalBackupOnDelete}
+                onChange={(e) => setSendFinalBackupOnDelete(e.target.checked)}
+                className="mt-0.5"
+              />
+              <span>
+                <strong>Email final backup archive</strong> to this church&apos;s Gmail before deleting (recommended so they keep a copy of their records).
+              </span>
+            </label>
+
+            <div>
+              <label className="mb-1 block text-xs font-bold text-slate-300">
+                Type <code className="rounded bg-white/10 px-1.5 py-0.5 text-rose-300">{deleteTarget.slug}</code> to confirm *
+              </label>
+              <input
+                type="text"
+                required
+                value={deleteConfirmSlug}
+                onChange={(e) => setDeleteConfirmSlug(e.target.value)}
+                placeholder={deleteTarget.slug}
+                className="w-full rounded-xl border border-rose-500/30 bg-[#0b0e15] px-3.5 py-2.5 font-mono text-sm text-white outline-none focus:border-rose-400"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={deletingChurch}
+                onClick={() => {
+                  setDeleteTarget(null);
+                  setDeleteConfirmSlug("");
+                }}
+                className="rounded-xl border border-white/15 px-4 py-2 text-xs font-bold text-slate-300 hover:bg-white/5"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={
+                  deletingChurch ||
+                  deleteConfirmSlug.trim().toLowerCase() !==
+                    deleteTarget.slug.toLowerCase()
+                }
+                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-500 px-4 py-2 text-xs font-extrabold text-white hover:bg-rose-400 disabled:opacity-40"
+              >
+                {deletingChurch ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="h-3.5 w-3.5" />
+                )}
+                Permanently Delete
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
