@@ -151,6 +151,10 @@ export default async function SuperAdminPage() {
         bankAccountName: settings.bankAccountName,
         bankAccountNumber: settings.bankAccountNumber,
         paymentInstructions: settings.paymentInstructions,
+        basicFreeMonths: settings.basicFreeMonths,
+        advanceMonthlyPrice: settings.advanceMonthlyPrice,
+        proMonthlyPrice: settings.proMonthlyPrice,
+        yearlyDiscountPercent: settings.yearlyDiscountPercent,
       }}
       initialFeatureRequests={featureRequests.map((r) => ({
         id: r.id,

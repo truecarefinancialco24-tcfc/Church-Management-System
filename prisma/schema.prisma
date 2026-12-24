@@ -359,9 +359,13 @@ model PlatformSettings {
   mayaNumber          String   @default("0918-000-8899")
   bankName            String   @default("BPI")
   bankAccountName     String   @default("ChurchOne Technologies Inc.")
-  bankAccountNumber   String   @default("2041-8890-12")
-  paymentInstructions String   @default("Send the exact subscription amount to our official ChurchOne account below, then submit your reference number and receipt screenshot. Upgrades are activated once verified by the Platform Admin.")
-  updatedAt           DateTime @updatedAt
+  bankAccountNumber     String   @default("2041-8890-12")
+  paymentInstructions   String   @default("Send the exact subscription amount to our official ChurchOne account below, then submit your reference number and receipt screenshot. Upgrades are activated once verified by the Platform Admin.")
+  basicFreeMonths       Int      @default(6)
+  advanceMonthlyPrice   Int      @default(199)
+  proMonthlyPrice       Int      @default(499)
+  yearlyDiscountPercent Int      @default(30)
+  updatedAt             DateTime @updatedAt
 }
 
 model SubscriptionRecord {

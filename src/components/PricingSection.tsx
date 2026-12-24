@@ -5,13 +5,20 @@ import Link from "next/link";
 import { Check, Crown, Sparkles, Zap } from "lucide-react";
 import {
   BillingCycle,
+  buildPlans,
+  normalizePlanPricing,
   PLAN_ORDER,
-  PLANS,
-  YEARLY_DISCOUNT_PERCENT,
+  PlanPricingConfig,
 } from "@/lib/plans";
 
-export function PricingSection() {
+export function PricingSection({
+  pricing,
+}: {
+  pricing?: Partial<PlanPricingConfig>;
+}) {
   const [cycle, setCycle] = useState<BillingCycle>("YEARLY");
+  const cfg = normalizePlanPricing(pricing);
+  const livePlans = buildPlans(cfg);
 
   return (
     <section
@@ -25,14 +32,25 @@ export function PricingSection() {
             <span>Affordable Ministry Pricing • Built to Help Local Churches</span>
           </div>
           <h2 className="text-2xl font-extrabold tracking-tight text-white sm:text-4xl">
-            6 Months Free on Basic. Only ₱199/mo to Grow.
+            {cfg.basicFreeMonths} Months Free on Basic. Only ₱
+            {cfg.advanceMonthlyPrice.toLocaleString()}/mo to Grow.
           </h2>
           <p className="mt-2.5 text-sm text-slate-400">
             Designed to be far more affordable than other church platforms. Start with{" "}
-            <strong className="text-white">6 months free on Basic</strong> (limited resources), or
-            upgrade to <strong className="text-[#e5b454]">Advance (₱199/mo)</strong> and{" "}
-            <strong className="text-emerald-400">Pro (₱499/mo)</strong> — save{" "}
-            <strong className="text-[#e5b454]">{YEARLY_DISCOUNT_PERCENT}%</strong> on Yearly billing!
+            <strong className="text-white">
+              {cfg.basicFreeMonths} months free on Basic
+            </strong>{" "}
+            (limited resources), or upgrade to{" "}
+            <strong className="text-[#e5b454]">
+              Advance (₱{cfg.advanceMonthlyPrice.toLocaleString()}/mo)
+            </strong>{" "}
+            and{" "}
+            <strong className="text-emerald-400">
+              Pro (₱{cfg.proMonthlyPrice.toLocaleString()}/mo)
+            </strong>{" "}
+            — save{" "}
+            <strong className="text-[#e5b454]">{cfg.yearlyDiscountPercent}%</strong> on
+            Yearly billing!
           </p>
 
           {/* Monthly / Yearly (30% OFF) Toggle */}
@@ -65,7 +83,7 @@ export function PricingSection() {
                     : "bg-emerald-500/20 text-emerald-300"
                 }`}
               >
-                SAVE {YEARLY_DISCOUNT_PERCENT}%
+                SAVE {cfg.yearlyDiscountPercent}%
               </span>
             </button>
           </div>
@@ -74,7 +92,7 @@ export function PricingSection() {
         {/* 3 Tier Cards */}
         <div className="mt-10 grid gap-6 lg:grid-cols-3">
           {PLAN_ORDER.map((tierKey) => {
-            const plan = PLANS[tierKey];
+            const plan = livePlans[tierKey];
             const isAdvance = tierKey === "ADVANCE";
             const isPro = tierKey === "PRO";
             const isFree = tierKey === "BASIC";
@@ -110,9 +128,9 @@ export function PricingSection() {
                     {plan.badge}
                   </span>
 
-                  {!isFree && cycle === "YEARLY" && (
+                  {!isFree && cycle === "YEARLY" && cfg.yearlyDiscountPercent > 0 && (
                     <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-300">
-                      30% OFF
+                      {cfg.yearlyDiscountPercent}% OFF
                     </span>
                   )}
                 </div>
@@ -129,7 +147,7 @@ export function PricingSection() {
                       <div className="flex items-baseline gap-1">
                         <span className="text-4xl font-extrabold text-white">₱0</span>
                         <span className="text-xs font-semibold text-slate-400">
-                          / 6 months free
+                          / {cfg.basicFreeMonths} months free
                         </span>
                       </div>
                       <p className="mt-1 text-[11px] text-amber-300">
@@ -186,7 +204,9 @@ export function PricingSection() {
                         : "border border-white/15 bg-[#1a202c] text-white hover:border-[#e5b454]/50"
                   }`}
                 >
-                  {isFree ? "Start 6 Months Free Basic" : `Choose ${plan.name}`}
+                  {isFree
+                    ? `Start ${cfg.basicFreeMonths} Months Free Basic`
+                    : `Choose ${plan.name}`}
                 </Link>
               </div>
             );

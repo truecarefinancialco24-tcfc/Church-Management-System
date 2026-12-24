@@ -50,6 +50,10 @@ export interface PlatformPaymentSettings {
   bankAccountName: string;
   bankAccountNumber: string;
   paymentInstructions: string;
+  basicFreeMonths: number;
+  advanceMonthlyPrice: number;
+  proMonthlyPrice: number;
+  yearlyDiscountPercent: number;
 }
 
 export interface SubscriptionRecordItem {

@@ -39,12 +39,14 @@ import {
   ChurchInfo,
   DevotionalItem,
   Permissions,
+  PlatformPaymentSettings,
   PrayerItem,
 } from "./types";
 
 interface MoreViewProps {
   screen: AppScreen;
   church: ChurchInfo;
+  platformSettings?: PlatformPaymentSettings;
   user: { id: string; fullName: string; email: string } | null;
   membership: { role: string; qrToken: string; familyName: string | null } | null;
   permissions: Permissions;
@@ -60,6 +62,7 @@ interface MoreViewProps {
 export function MoreView({
   screen,
   church,
+  platformSettings,
   user,
   membership,
   permissions,
@@ -763,7 +766,10 @@ export function MoreView({
               Plan &amp; Upgrade ({church.planTier})
             </p>
             <p className="text-[11px] text-[#e5b454]">
-              6 Months Free Basic • Advance ₱199/mo • Pro ₱499/mo (-30% Yearly)
+              {platformSettings?.basicFreeMonths ?? 6} Months Free Basic • Advance ₱
+              {(platformSettings?.advanceMonthlyPrice ?? 199).toLocaleString()}/mo • Pro ₱
+              {(platformSettings?.proMonthlyPrice ?? 499).toLocaleString()}/mo (-
+              {platformSettings?.yearlyDiscountPercent ?? 30}% Yearly)
             </p>
           </div>
         </div>

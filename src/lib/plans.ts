@@ -7,6 +7,90 @@ export const BASIC_FREE_DAYS = 180;
 export const RENEWAL_WARNING_DAYS = 7;
 export const EXPIRY_GRACE_DAYS = 3;
 
+export interface PlanPricingConfig {
+  basicFreeMonths: number;
+  advanceMonthlyPrice: number;
+  proMonthlyPrice: number;
+  yearlyDiscountPercent: number;
+}
+
+export const DEFAULT_PLAN_PRICING: PlanPricingConfig = {
+  basicFreeMonths: BASIC_FREE_MONTHS,
+  advanceMonthlyPrice: 199,
+  proMonthlyPrice: 499,
+  yearlyDiscountPercent: YEARLY_DISCOUNT_PERCENT,
+};
+
+export function normalizePlanPricing(
+  pricing?: Partial<PlanPricingConfig> | null
+): PlanPricingConfig {
+  const basicFreeMonths = Math.max(
+    1,
+    Math.min(24, Math.round(pricing?.basicFreeMonths ?? DEFAULT_PLAN_PRICING.basicFreeMonths))
+  );
+  const advanceMonthlyPrice = Math.max(
+    0,
+    Math.round(pricing?.advanceMonthlyPrice ?? DEFAULT_PLAN_PRICING.advanceMonthlyPrice)
+  );
+  const proMonthlyPrice = Math.max(
+    0,
+    Math.round(pricing?.proMonthlyPrice ?? DEFAULT_PLAN_PRICING.proMonthlyPrice)
+  );
+  const yearlyDiscountPercent = Math.max(
+    0,
+    Math.min(80, Math.round(pricing?.yearlyDiscountPercent ?? DEFAULT_PLAN_PRICING.yearlyDiscountPercent))
+  );
+  return {
+    basicFreeMonths,
+    advanceMonthlyPrice,
+    proMonthlyPrice,
+    yearlyDiscountPercent,
+  };
+}
+
+export function buildPlans(
+  pricing?: Partial<PlanPricingConfig> | null
+): Record<PlanTier, PlanDefinition> {
+  const cfg = normalizePlanPricing(pricing);
+  const multiplier = (100 - cfg.yearlyDiscountPercent) / 100;
+
+  const advFullYear = cfg.advanceMonthlyPrice * 12;
+  const advYearlyTotal = Math.round(advFullYear * multiplier);
+  const advYearlyEq = Math.round(advYearlyTotal / 12);
+  const advSavings = Math.max(0, advFullYear - advYearlyTotal);
+
+  const proFullYear = cfg.proMonthlyPrice * 12;
+  const proYearlyTotal = Math.round(proFullYear * multiplier);
+  const proYearlyEq = Math.round(proYearlyTotal / 12);
+  const proSavings = Math.max(0, proFullYear - proYearlyTotal);
+
+  return {
+    BASIC: {
+      ...PLANS.BASIC,
+      badge: `${cfg.basicFreeMonths} Months Free`,
+      tagline: `Limited starter workspace — free for ${cfg.basicFreeMonths} months so any church can start right away.`,
+      highlights: [
+        `Free for ${cfg.basicFreeMonths} Months (${cfg.basicFreeMonths * 30}-day starter access)`,
+        ...PLANS.BASIC.highlights.slice(1),
+      ],
+    },
+    ADVANCE: {
+      ...PLANS.ADVANCE,
+      monthlyPrice: cfg.advanceMonthlyPrice,
+      yearlyMonthlyEquivalent: advYearlyEq,
+      yearlyTotal: advYearlyTotal,
+      yearlySavings: advSavings,
+    },
+    PRO: {
+      ...PLANS.PRO,
+      monthlyPrice: cfg.proMonthlyPrice,
+      yearlyMonthlyEquivalent: proYearlyEq,
+      yearlyTotal: proYearlyTotal,
+      yearlySavings: proSavings,
+    },
+  };
+}
+
 export type SubscriptionLifecycleState =
   | "ACTIVE"
   | "EXPIRING_SOON"
@@ -268,22 +352,28 @@ export function getRenewalReminderStage(
   return null;
 }
 
-export function computePlanPrice(tier: PlanTier, cycle: BillingCycle) {
-  const plan = PLANS[tier];
+export function computePlanPrice(
+  tier: PlanTier,
+  cycle: BillingCycle,
+  pricing?: Partial<PlanPricingConfig> | null
+) {
+  const cfg = normalizePlanPricing(pricing);
+  const plans = buildPlans(cfg);
+  const plan = plans[tier];
   if (tier === "BASIC") {
     return {
       amount: 0,
       discountPercent: 0,
       savings: 0,
-      periodLabel: `Free for ${BASIC_FREE_MONTHS} Months`,
+      periodLabel: `Free for ${cfg.basicFreeMonths} Months`,
     };
   }
   if (cycle === "YEARLY") {
     return {
       amount: plan.yearlyTotal,
-      discountPercent: YEARLY_DISCOUNT_PERCENT,
+      discountPercent: cfg.yearlyDiscountPercent,
       savings: plan.yearlySavings,
-      periodLabel: `per year (₱${plan.yearlyMonthlyEquivalent.toLocaleString()}/mo — Save 30%)`,
+      periodLabel: `per year (₱${plan.yearlyMonthlyEquivalent.toLocaleString()}/mo — Save ${cfg.yearlyDiscountPercent}%)`,
     };
   }
   return {

@@ -394,6 +394,10 @@ export default async function ChurchPortalPage({
         bankAccountName: platformSettings.bankAccountName,
         bankAccountNumber: platformSettings.bankAccountNumber,
         paymentInstructions: platformSettings.paymentInstructions,
+        basicFreeMonths: platformSettings.basicFreeMonths,
+        advanceMonthlyPrice: platformSettings.advanceMonthlyPrice,
+        proMonthlyPrice: platformSettings.proMonthlyPrice,
+        yearlyDiscountPercent: platformSettings.yearlyDiscountPercent,
       }}
       initialSermons={sermons.map((s) => ({
         id: s.id,

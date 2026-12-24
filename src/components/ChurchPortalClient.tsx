@@ -382,7 +382,9 @@ export function ChurchPortalClient({
                 <Crown className="h-4 w-4" />
                 Plan &amp; Upgrade
               </span>
-              <span className="text-[10px]">-30% YR</span>
+              <span className="text-[10px]">
+                -{platformSettings.yearlyDiscountPercent}% YR
+              </span>
             </button>
 
             {permissions.canAccessAdmin && (
@@ -629,6 +631,7 @@ export function ChurchPortalClient({
                 <MoreView
                   screen={screen}
                   church={church}
+                  platformSettings={platformSettings}
                   user={user}
                   membership={membership}
                   permissions={permissions}
@@ -696,6 +699,7 @@ export function ChurchPortalClient({
               <MoreView
                 screen={screen}
                 church={church}
+                platformSettings={platformSettings}
                 user={user}
                 membership={membership}
                 permissions={permissions}

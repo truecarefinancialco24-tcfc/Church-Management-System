@@ -17,16 +17,14 @@ import {
   Zap,
 } from "lucide-react";
 import {
-  BASIC_FREE_MONTHS,
   BillingCycle,
+  buildPlans,
   computePlanPrice,
   getBasicTrialDaysLeft,
-  getPlan,
+  normalizePlanPricing,
   normalizePlanTier,
   PLAN_ORDER,
-  PLANS,
   PlanTier,
-  YEARLY_DISCOUNT_PERCENT,
 } from "@/lib/plans";
 import { formatCurrency, formatDate } from "@/lib/format";
 import {
@@ -66,10 +64,12 @@ export function BillingView({
   onPlanUpdated,
   onNavigate,
 }: BillingViewProps) {
+  const pricingCfg = normalizePlanPricing(platformSettings);
+  const livePlans = buildPlans(pricingCfg);
   const currentTier = normalizePlanTier(church.planTier);
   const currentCycle: BillingCycle =
     church.billingCycle === "YEARLY" ? "YEARLY" : "MONTHLY";
-  const currentPlan = getPlan(currentTier);
+  const currentPlan = livePlans[currentTier];
   const basicTrialDaysLeft = getBasicTrialDaysLeft(currentTier, church.planExpiresAt);
 
   const availableMethods: Array<"GCASH" | "MAYA" | "BANK"> = [
@@ -207,7 +207,7 @@ export function BillingView({
         setReferenceNo("");
         setProofUrl(null);
         setNotice(
-          `Upgrade payment submitted! Your ${PLANS[checkoutTier].name} (${selectedCycle}) plan will activate as soon as the Platform Admin verifies Ref: ${data.record.referenceNo}.`
+          `Upgrade payment submitted! Your ${livePlans[checkoutTier].name} (${selectedCycle}) plan will activate as soon as the Platform Admin verifies Ref: ${data.record.referenceNo}.`
         );
       }
     } finally {
@@ -216,9 +216,9 @@ export function BillingView({
   }
 
   const checkoutPricing = checkoutTier
-    ? computePlanPrice(checkoutTier, selectedCycle)
+    ? computePlanPrice(checkoutTier, selectedCycle, pricingCfg)
     : null;
-  const checkoutPlan = checkoutTier ? PLANS[checkoutTier] : null;
+  const checkoutPlan = checkoutTier ? livePlans[checkoutTier] : null;
 
   return (
     <div className="space-y-5">
@@ -287,10 +287,10 @@ export function BillingView({
               <span className="text-sm font-semibold text-[#e5b454]">
                 ({currentTier === "BASIC"
                   ? basicTrialDaysLeft !== null
-                    ? `${BASIC_FREE_MONTHS}-Month Free Trial • ${basicTrialDaysLeft} days left`
-                    : `${BASIC_FREE_MONTHS} Months Free`
+                    ? `${pricingCfg.basicFreeMonths}-Month Free Trial • ${basicTrialDaysLeft} days left`
+                    : `${pricingCfg.basicFreeMonths} Months Free`
                   : currentCycle === "YEARLY"
-                    ? `Yearly — ${YEARLY_DISCOUNT_PERCENT}% OFF`
+                    ? `Yearly — ${pricingCfg.yearlyDiscountPercent}% OFF`
                     : "Monthly"})
               </span>
             </h3>
@@ -352,7 +352,7 @@ export function BillingView({
         <div>
           <p className="flex items-center gap-1.5 text-sm font-bold text-white">
             <Sparkles className="h-4 w-4 text-[#e5b454]" />
-            Save {YEARLY_DISCOUNT_PERCENT}% with Yearly Billing
+            Save {pricingCfg.yearlyDiscountPercent}% with Yearly Billing
           </p>
           <p className="text-xs text-slate-400">
             Pay via GCash, Maya, or Bank Transfer and activate Advance or Pro.
@@ -388,7 +388,7 @@ export function BillingView({
                   : "bg-emerald-500/20 text-emerald-300"
               }`}
             >
-              -30%
+              -{pricingCfg.yearlyDiscountPercent}%
             </span>
           </button>
         </div>
@@ -397,7 +397,7 @@ export function BillingView({
       {/* 3 Plan Cards */}
       <div className="space-y-3.5">
         {PLAN_ORDER.map((tierKey) => {
-          const plan = PLANS[tierKey];
+          const plan = livePlans[tierKey];
           const isCurrent =
             currentTier === tierKey &&
             (tierKey === "BASIC" || currentCycle === selectedCycle);
@@ -449,7 +449,7 @@ export function BillingView({
                     <div>
                       <p className="text-2xl font-extrabold text-white">₱0</p>
                       <p className="text-[10px] font-bold text-amber-300">
-                        {BASIC_FREE_MONTHS} Months Free
+                        {pricingCfg.basicFreeMonths} Months Free
                       </p>
                     </div>
                   ) : (
@@ -621,7 +621,7 @@ export function BillingView({
               </div>
               {selectedCycle === "YEARLY" && (
                 <div className="flex justify-between font-bold text-emerald-400">
-                  <span>Yearly Discount ({YEARLY_DISCOUNT_PERCENT}% OFF)</span>
+                  <span>Yearly Discount ({pricingCfg.yearlyDiscountPercent}% OFF)</span>
                   <span>-{formatCurrency(checkoutPricing.savings)}</span>
                 </div>
               )}

@@ -31,7 +31,7 @@ import {
   CustomModulesConfig,
   parseCustomModules,
 } from "@/lib/custom-modules";
-import { getSubscriptionLifecycle } from "@/lib/plans";
+import { buildPlans, getSubscriptionLifecycle } from "@/lib/plans";
 import { formatCurrency, formatDate, formatDateTime } from "@/lib/format";
 import { ChurchEmblem } from "./ChurchEmblem";
 import { ChangePasswordCard } from "./ChangePasswordCard";
@@ -163,6 +163,7 @@ export function SuperAdminClient({
 
   const [busyId, setBusyId] = useState<string | null>(null);
   const [savingSettings, setSavingSettings] = useState(false);
+  const [savingPricing, setSavingPricing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -344,11 +345,40 @@ export function SuperAdminClient({
       } else {
         setSettings(data.settings);
         showNotice(
-          "Saved! All church subscription checkouts now display your updated GCash, Maya & Bank accounts."
+          "Saved! All church subscription checkouts now display your updated receiving accounts."
         );
       }
     } finally {
       setSavingSettings(false);
+    }
+  }
+
+  async function handleSavePricing(e: React.FormEvent) {
+    e.preventDefault();
+    setSavingPricing(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/platform/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          basicFreeMonths: Number(settings.basicFreeMonths),
+          advanceMonthlyPrice: Number(settings.advanceMonthlyPrice),
+          proMonthlyPrice: Number(settings.proMonthlyPrice),
+          yearlyDiscountPercent: Number(settings.yearlyDiscountPercent),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Could not save plan pricing.");
+      } else {
+        setSettings(data.settings);
+        showNotice(
+          `Plan pricing saved! Advance: ₱${data.settings.advanceMonthlyPrice}/mo, Pro: ₱${data.settings.proMonthlyPrice}/mo (${data.settings.yearlyDiscountPercent}% off Yearly).`
+        );
+      }
+    } finally {
+      setSavingPricing(false);
     }
   }
 
@@ -1395,77 +1425,224 @@ export function SuperAdminClient({
           </form>
         )}
 
-        {/* TAB 4: REVENUE & PLAN MIX */}
-        {tab === "revenue" && (
-          <div className="grid gap-6 md:grid-cols-2">
-            <div className="rounded-3xl border border-white/10 bg-[#141821] p-5 space-y-4">
-              <h2 className="text-base font-bold text-white">Plan Distribution</h2>
-              {[
-                { label: "Basic (Free)", count: basicCount, color: "#94a3b8" },
-                { label: "Advance", count: advanceCount, color: "#e5b454" },
-                { label: "Pro", count: proCount, color: "#10b981" },
-              ].map((row) => {
-                const pct =
-                  churches.length > 0
-                    ? Math.round((row.count / churches.length) * 100)
-                    : 0;
-                return (
-                  <div key={row.label} className="space-y-1.5">
-                    <div className="flex justify-between text-xs font-bold">
-                      <span className="text-slate-200">{row.label}</span>
-                      <span className="text-slate-400">
-                        {row.count} church{row.count === 1 ? "" : "es"} ({pct}%)
-                      </span>
-                    </div>
-                    <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#0b0e15]">
-                      <div
-                        className="h-full rounded-full"
-                        style={{ width: `${pct}%`, backgroundColor: row.color }}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+        {/* TAB 4: REVENUE & PLAN MIX + EDITABLE PLAN PRICING */}
+        {tab === "revenue" && (() => {
+          const livePlans = buildPlans(settings);
+          return (
+          <div className="space-y-6">
+            {/* Editable Plan Pricing Panel */}
+            <form
+              onSubmit={handleSavePricing}
+              className="rounded-3xl border border-[#e5b454]/30 bg-[#141821] p-6 space-y-5"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="flex items-center gap-2 text-base font-bold text-white">
+                    <Crown className="h-4 w-4 text-[#e5b454]" />
+                    Subscription Plan Pricing (Editable by Super Admin)
+                  </h2>
+                  <p className="mt-0.5 text-xs text-slate-400">
+                    Edit your plan amounts anytime — changes automatically update the Homepage,
+                    Church Plan &amp; Upgrade screen, and GCash/Bank Checkout totals.
+                  </p>
+                </div>
+                <span className="rounded-full bg-[#e5b454]/15 px-3 py-1 text-[10px] font-extrabold text-[#e5b454]">
+                  LIVE ACROSS APP
+                </span>
+              </div>
 
-            <div className="rounded-3xl border border-white/10 bg-[#141821] p-5 space-y-3">
-              <h2 className="text-base font-bold text-white">
-                Approved Subscription Payments
-              </h2>
-              {subs.filter((s) => s.status === "ACTIVE" || s.status === "SUPERSEDED")
-                .length === 0 ? (
-                <p className="text-xs text-slate-400">
-                  No approved subscription payments yet.
-                </p>
-              ) : (
-                subs
-                  .filter(
-                    (s) =>
-                      (s.status === "ACTIVE" || s.status === "SUPERSEDED") &&
-                      s.amount > 0
-                  )
-                  .map((s) => (
-                    <div
-                      key={s.id}
-                      className="flex items-center justify-between rounded-xl border border-white/5 bg-[#0b0e15] px-3.5 py-2.5 text-xs"
-                    >
-                      <div>
-                        <p className="font-bold text-white">{s.churchName}</p>
-                        <p className="text-[11px] text-slate-400">
-                          {s.planTier} ({s.billingCycle}
-                          {s.discountPercent > 0 ? ` -${s.discountPercent}%` : ""}) •{" "}
-                          {s.paymentMethod}
-                        </p>
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="rounded-2xl border border-white/10 bg-[#0b0e15] p-4 space-y-2">
+                  <label className="block text-[11px] font-bold uppercase text-slate-400">
+                    Basic Free Trial (Months)
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={24}
+                    required
+                    value={settings.basicFreeMonths}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        basicFreeMonths: Number(e.target.value) || 1,
+                      })
+                    }
+                    className="w-full rounded-xl border border-white/15 bg-[#141821] px-3 py-2 font-mono text-base font-extrabold text-white outline-none focus:border-[#e5b454]"
+                  />
+                  <p className="text-[11px] text-slate-400">
+                    ₱0 free for {livePlans.BASIC.badge}
+                  </p>
+                </div>
+
+                <div className="rounded-2xl border border-[#e5b454]/30 bg-[#0b0e15] p-4 space-y-2">
+                  <label className="block text-[11px] font-bold uppercase text-[#e5b454]">
+                    Advance Monthly (₱)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={50000}
+                    required
+                    value={settings.advanceMonthlyPrice}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        advanceMonthlyPrice: Math.max(0, Number(e.target.value) || 0),
+                      })
+                    }
+                    className="w-full rounded-xl border border-white/15 bg-[#141821] px-3 py-2 font-mono text-base font-extrabold text-[#e5b454] outline-none focus:border-[#e5b454]"
+                  />
+                  <p className="text-[11px] text-emerald-400">
+                    Yearly: ₱{livePlans.ADVANCE.yearlyTotal.toLocaleString()}/yr (₱
+                    {livePlans.ADVANCE.yearlyMonthlyEquivalent.toLocaleString()}/mo)
+                  </p>
+                </div>
+
+                <div className="rounded-2xl border border-emerald-500/30 bg-[#0b0e15] p-4 space-y-2">
+                  <label className="block text-[11px] font-bold uppercase text-emerald-400">
+                    Pro Monthly (₱)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100000}
+                    required
+                    value={settings.proMonthlyPrice}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        proMonthlyPrice: Math.max(0, Number(e.target.value) || 0),
+                      })
+                    }
+                    className="w-full rounded-xl border border-white/15 bg-[#141821] px-3 py-2 font-mono text-base font-extrabold text-emerald-400 outline-none focus:border-[#e5b454]"
+                  />
+                  <p className="text-[11px] text-emerald-400">
+                    Yearly: ₱{livePlans.PRO.yearlyTotal.toLocaleString()}/yr (₱
+                    {livePlans.PRO.yearlyMonthlyEquivalent.toLocaleString()}/mo)
+                  </p>
+                </div>
+
+                <div className="rounded-2xl border border-white/10 bg-[#0b0e15] p-4 space-y-2">
+                  <label className="block text-[11px] font-bold uppercase text-slate-400">
+                    Yearly Discount (%)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={80}
+                    required
+                    value={settings.yearlyDiscountPercent}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        yearlyDiscountPercent: Math.min(
+                          80,
+                          Math.max(0, Number(e.target.value) || 0)
+                        ),
+                      })
+                    }
+                    className="w-full rounded-xl border border-white/15 bg-[#141821] px-3 py-2 font-mono text-base font-extrabold text-white outline-none focus:border-[#e5b454]"
+                  />
+                  <p className="text-[11px] text-slate-400">
+                    Auto-calculates Yearly total &amp; savings
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={savingPricing}
+                className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#f0c76e] to-[#d49a35] px-6 py-2.5 text-xs font-extrabold text-[#090b10] disabled:opacity-60"
+              >
+                {savingPricing && <Loader2 className="h-4 w-4 animate-spin" />}
+                Save Plan Pricing
+              </button>
+            </form>
+
+            <div className="grid gap-6 md:grid-cols-2">
+              <div className="rounded-3xl border border-white/10 bg-[#141821] p-5 space-y-4">
+                <h2 className="text-base font-bold text-white">Plan Distribution</h2>
+                {[
+                  {
+                    label: `Basic (₱0 • ${settings.basicFreeMonths} mo Free)`,
+                    count: basicCount,
+                    color: "#94a3b8",
+                  },
+                  {
+                    label: `Advance (₱${livePlans.ADVANCE.monthlyPrice.toLocaleString()}/mo • ₱${livePlans.ADVANCE.yearlyTotal.toLocaleString()}/yr)`,
+                    count: advanceCount,
+                    color: "#e5b454",
+                  },
+                  {
+                    label: `Pro (₱${livePlans.PRO.monthlyPrice.toLocaleString()}/mo • ₱${livePlans.PRO.yearlyTotal.toLocaleString()}/yr)`,
+                    count: proCount,
+                    color: "#10b981",
+                  },
+                ].map((row) => {
+                  const pct =
+                    churches.length > 0
+                      ? Math.round((row.count / churches.length) * 100)
+                      : 0;
+                  return (
+                    <div key={row.label} className="space-y-1.5">
+                      <div className="flex justify-between gap-2 text-xs font-bold">
+                        <span className="text-slate-200">{row.label}</span>
+                        <span className="shrink-0 text-slate-400">
+                          {row.count} church{row.count === 1 ? "" : "es"} ({pct}%)
+                        </span>
                       </div>
-                      <span className="font-mono font-extrabold text-emerald-400">
-                        {formatCurrency(s.amount)}
-                      </span>
+                      <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#0b0e15]">
+                        <div
+                          className="h-full rounded-full"
+                          style={{ width: `${pct}%`, backgroundColor: row.color }}
+                        />
+                      </div>
                     </div>
-                  ))
-              )}
+                  );
+                })}
+              </div>
+
+              <div className="rounded-3xl border border-white/10 bg-[#141821] p-5 space-y-3">
+                <h2 className="text-base font-bold text-white">
+                  Approved Subscription Payments
+                </h2>
+                {subs.filter((s) => s.status === "ACTIVE" || s.status === "SUPERSEDED")
+                  .length === 0 ? (
+                  <p className="text-xs text-slate-400">
+                    No approved subscription payments yet.
+                  </p>
+                ) : (
+                  subs
+                    .filter(
+                      (s) =>
+                        (s.status === "ACTIVE" || s.status === "SUPERSEDED") &&
+                        s.amount > 0
+                    )
+                    .map((s) => (
+                      <div
+                        key={s.id}
+                        className="flex items-center justify-between rounded-xl border border-white/5 bg-[#0b0e15] px-3.5 py-2.5 text-xs"
+                      >
+                        <div>
+                          <p className="font-bold text-white">{s.churchName}</p>
+                          <p className="text-[11px] text-slate-400">
+                            {s.planTier} ({s.billingCycle}
+                            {s.discountPercent > 0 ? ` -${s.discountPercent}%` : ""}) •{" "}
+                            {s.paymentMethod}
+                          </p>
+                        </div>
+                        <span className="font-mono font-extrabold text-emerald-400">
+                          {formatCurrency(s.amount)}
+                        </span>
+                      </div>
+                    ))
+                )}
+              </div>
             </div>
           </div>
-        )}
+          );
+        })()}
 
         {/* TAB 5: PLATFORM SECURITY & EMAIL / OTP */}
         {tab === "security" && (

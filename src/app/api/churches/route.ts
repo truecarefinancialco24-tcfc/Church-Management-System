@@ -109,6 +109,14 @@ export async function POST(request: Request) {
       );
     }
 
+    const platformSettings = await prisma.platformSettings.upsert({
+      where: { id: "default" },
+      update: {},
+      create: { id: "default" },
+    });
+    const basicFreeDays =
+      (platformSettings.basicFreeMonths || 6) * 30 || BASIC_FREE_DAYS;
+
     const church = await prisma.church.create({
       data: {
         name: parsed.data.name,
@@ -121,11 +129,11 @@ export async function POST(request: Request) {
         logoUrl: parsed.data.logoUrl || null,
         primaryColor: parsed.data.primaryColor,
         accentColor: parsed.data.accentColor,
-        // All newly created churches launch instantly on Basic (6 Months Free, limited resources);
-        // paid Advance (₱199/mo) & Pro (₱499/mo) upgrades activate upon verification.
+        // All newly created churches launch instantly on Basic (Free trial configured by Super Admin);
+        // paid Advance & Pro upgrades activate upon verification.
         planTier: "BASIC",
         billingCycle: "MONTHLY",
-        planExpiresAt: new Date(Date.now() + BASIC_FREE_DAYS * 86400000),
+        planExpiresAt: new Date(Date.now() + basicFreeDays * 86400000),
         isVerified: false,
         contactEmail: user.email,
         memberships: {

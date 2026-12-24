@@ -25,7 +25,7 @@ export const dynamic = "force-dynamic";
 export default async function HomePage() {
   const user = await getCurrentUser();
 
-  const [churches, myMemberships] = await Promise.all([
+  const [churches, myMemberships, platformSettings] = await Promise.all([
     prisma.church.findMany({
       include: {
         _count: {
@@ -52,6 +52,11 @@ export default async function HomePage() {
           orderBy: { joinedAt: "desc" },
         })
       : Promise.resolve([]),
+    prisma.platformSettings.upsert({
+      where: { id: "default" },
+      update: {},
+      create: { id: "default" },
+    }),
   ]);
 
   return (
@@ -237,8 +242,15 @@ export default async function HomePage() {
           />
         </section>
 
-        {/* Free Basic + Advance & Pro Pricing (Monthly & Yearly 30% OFF) */}
-        <PricingSection />
+        {/* Free Basic + Advance & Pro Pricing (Editable from Super Admin) */}
+        <PricingSection
+          pricing={{
+            basicFreeMonths: platformSettings.basicFreeMonths,
+            advanceMonthlyPrice: platformSettings.advanceMonthlyPrice,
+            proMonthlyPrice: platformSettings.proMonthlyPrice,
+            yearlyDiscountPercent: platformSettings.yearlyDiscountPercent,
+          }}
+        />
 
         {/* Scan QR Code, Install on Phone & Share ChurchOne */}
         <InstallShareSection />

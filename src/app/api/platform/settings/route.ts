@@ -13,6 +13,10 @@ const updateSettingsSchema = z.object({
   bankAccountName: z.string().trim().max(120).optional(),
   bankAccountNumber: z.string().trim().max(60).optional(),
   paymentInstructions: z.string().trim().max(500).optional(),
+  basicFreeMonths: z.coerce.number().int().min(1).max(24).optional(),
+  advanceMonthlyPrice: z.coerce.number().int().min(0).max(50000).optional(),
+  proMonthlyPrice: z.coerce.number().int().min(0).max(100000).optional(),
+  yearlyDiscountPercent: z.coerce.number().int().min(0).max(80).optional(),
 });
 
 export async function GET() {
@@ -43,19 +47,26 @@ export async function PATCH(request: Request) {
       );
     }
 
-    const hasAtLeastOneAccount =
-      Boolean(parsed.data.gcashNumber?.trim()) ||
-      Boolean(parsed.data.mayaNumber?.trim()) ||
-      Boolean(parsed.data.bankAccountNumber?.trim());
+    const isEditingPaymentAccounts =
+      parsed.data.gcashNumber !== undefined ||
+      parsed.data.mayaNumber !== undefined ||
+      parsed.data.bankAccountNumber !== undefined;
 
-    if (!hasAtLeastOneAccount) {
-      return NextResponse.json(
-        {
-          error:
-            "Please enter at least one active receiving account (GCash, Maya, or Bank).",
-        },
-        { status: 400 }
-      );
+    if (isEditingPaymentAccounts) {
+      const hasAtLeastOneAccount =
+        Boolean(parsed.data.gcashNumber?.trim()) ||
+        Boolean(parsed.data.mayaNumber?.trim()) ||
+        Boolean(parsed.data.bankAccountNumber?.trim());
+
+      if (!hasAtLeastOneAccount) {
+        return NextResponse.json(
+          {
+            error:
+              "Please enter at least one active receiving account (GCash, Maya, or Bank).",
+          },
+          { status: 400 }
+        );
+      }
     }
 
     const settings = await prisma.platformSettings.upsert({

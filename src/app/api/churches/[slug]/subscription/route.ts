@@ -104,20 +104,27 @@ export async function POST(
       );
     }
 
+    const platformSettings = await prisma.platformSettings.upsert({
+      where: { id: "default" },
+      update: {},
+      create: { id: "default" },
+    });
+
     const targetTier: PlanTier = parsed.data.planTier;
     const targetCycle: BillingCycle =
       targetTier === "BASIC" ? "MONTHLY" : parsed.data.billingCycle;
-    const pricing = computePlanPrice(targetTier, targetCycle);
+    const pricing = computePlanPrice(targetTier, targetCycle, platformSettings);
 
-    // Switching to BASIC (6-Month Free Limited Starter) is instant with zero payment
+    // Switching to BASIC (Free Limited Starter) is instant with zero payment
     if (targetTier === "BASIC") {
       await prisma.subscriptionRecord.updateMany({
         where: { churchId: church.id, status: "ACTIVE" },
         data: { status: "SUPERSEDED" },
       });
 
+      const basicDays = (platformSettings.basicFreeMonths || 6) * 30;
       const basicExpiresAt = new Date(
-        church.createdAt.getTime() + BASIC_FREE_DAYS * 86400000
+        church.createdAt.getTime() + basicDays * 86400000
       );
 
       const [updatedChurch, record] = await prisma.$transaction([
