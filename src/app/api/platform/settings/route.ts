@@ -5,14 +5,14 @@ import { getCurrentUser } from "@/lib/auth";
 
 const updateSettingsSchema = z.object({
   platformName: z.string().trim().min(2).max(80).optional(),
-  gcashName: z.string().trim().min(2).max(120).optional(),
-  gcashNumber: z.string().trim().min(4).max(60).optional(),
-  mayaName: z.string().trim().min(2).max(120).optional(),
-  mayaNumber: z.string().trim().min(4).max(60).optional(),
-  bankName: z.string().trim().min(2).max(80).optional(),
-  bankAccountName: z.string().trim().min(2).max(120).optional(),
-  bankAccountNumber: z.string().trim().min(4).max(60).optional(),
-  paymentInstructions: z.string().trim().min(5).max(500).optional(),
+  gcashName: z.string().trim().max(120).optional(),
+  gcashNumber: z.string().trim().max(60).optional(),
+  mayaName: z.string().trim().max(120).optional(),
+  mayaNumber: z.string().trim().max(60).optional(),
+  bankName: z.string().trim().max(80).optional(),
+  bankAccountName: z.string().trim().max(120).optional(),
+  bankAccountNumber: z.string().trim().max(60).optional(),
+  paymentInstructions: z.string().trim().max(500).optional(),
 });
 
 export async function GET() {
@@ -39,6 +39,21 @@ export async function PATCH(request: Request) {
     if (!parsed.success) {
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message ?? "Invalid settings" },
+        { status: 400 }
+      );
+    }
+
+    const hasAtLeastOneAccount =
+      Boolean(parsed.data.gcashNumber?.trim()) ||
+      Boolean(parsed.data.mayaNumber?.trim()) ||
+      Boolean(parsed.data.bankAccountNumber?.trim());
+
+    if (!hasAtLeastOneAccount) {
+      return NextResponse.json(
+        {
+          error:
+            "Please enter at least one active receiving account (GCash, Maya, or Bank).",
+        },
         { status: 400 }
       );
     }

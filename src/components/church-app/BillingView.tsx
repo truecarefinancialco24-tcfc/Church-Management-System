@@ -72,11 +72,21 @@ export function BillingView({
   const currentPlan = getPlan(currentTier);
   const basicTrialDaysLeft = getBasicTrialDaysLeft(currentTier, church.planExpiresAt);
 
+  const availableMethods: Array<"GCASH" | "MAYA" | "BANK"> = [
+    ...(platformSettings.gcashNumber.trim() ? (["GCASH"] as const) : []),
+    ...(platformSettings.mayaNumber.trim() ? (["MAYA"] as const) : []),
+    ...(platformSettings.bankAccountNumber.trim() ? (["BANK"] as const) : []),
+  ];
+  const activeMethods: Array<"GCASH" | "MAYA" | "BANK"> =
+    availableMethods.length > 0 ? availableMethods : ["GCASH"];
+
   const [selectedCycle, setSelectedCycle] = useState<BillingCycle>("YEARLY");
   const [checkoutTier, setCheckoutTier] = useState<Exclude<PlanTier, "BASIC"> | null>(
     null
   );
-  const [paymentMethod, setPaymentMethod] = useState<"GCASH" | "MAYA" | "BANK">("GCASH");
+  const [paymentMethod, setPaymentMethod] = useState<"GCASH" | "MAYA" | "BANK">(
+    activeMethods[0]
+  );
   const [referenceNo, setReferenceNo] = useState("");
   const [proofUrl, setProofUrl] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -628,8 +638,16 @@ export function BillingView({
               <p className="text-xs font-bold text-slate-300">
                 1. Send Payment to Official {platformSettings.platformName} Account:
               </p>
-              <div className="grid grid-cols-3 gap-2">
-                {(["GCASH", "MAYA", "BANK"] as const).map((m) => (
+              <div
+                className={`grid gap-2 ${
+                  activeMethods.length === 1
+                    ? "grid-cols-1"
+                    : activeMethods.length === 2
+                      ? "grid-cols-2"
+                      : "grid-cols-3"
+                }`}
+              >
+                {activeMethods.map((m) => (
                   <button
                     key={m}
                     type="button"
@@ -640,7 +658,7 @@ export function BillingView({
                         : "border border-white/10 bg-[#0b0e15] text-slate-300"
                     }`}
                   >
-                    {m === "BANK" ? platformSettings.bankName : m}
+                    {m === "BANK" ? platformSettings.bankName || "Bank Transfer" : m}
                   </button>
                 ))}
               </div>

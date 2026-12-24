@@ -1277,95 +1277,95 @@ export function SuperAdminClient({
 
               <div>
                 <label className="mb-1 block text-xs font-bold text-slate-300">
-                  GCash Account Name
+                  GCash Account Name <span className="font-normal text-slate-500">(Optional)</span>
                 </label>
                 <input
                   type="text"
-                  required
                   value={settings.gcashName}
                   onChange={(e) => setSettings({ ...settings, gcashName: e.target.value })}
+                  placeholder="Leave blank to hide GCash"
                   className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3.5 py-2.5 text-sm text-white outline-none"
                 />
               </div>
               <div>
                 <label className="mb-1 block text-xs font-bold text-slate-300">
-                  GCash Number
+                  GCash Number <span className="font-normal text-slate-500">(Optional)</span>
                 </label>
                 <input
                   type="text"
-                  required
                   value={settings.gcashNumber}
                   onChange={(e) =>
                     setSettings({ ...settings, gcashNumber: e.target.value })
                   }
+                  placeholder="e.g., 0917-000-8899"
                   className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3.5 py-2.5 font-mono text-sm text-[#e5b454] outline-none"
                 />
               </div>
 
               <div>
                 <label className="mb-1 block text-xs font-bold text-slate-300">
-                  Maya Account Name
+                  Maya Account Name <span className="font-normal text-slate-500">(Optional — leave blank to hide)</span>
                 </label>
                 <input
                   type="text"
-                  required
                   value={settings.mayaName}
                   onChange={(e) => setSettings({ ...settings, mayaName: e.target.value })}
+                  placeholder="Leave blank if not active yet"
                   className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3.5 py-2.5 text-sm text-white outline-none"
                 />
               </div>
               <div>
                 <label className="mb-1 block text-xs font-bold text-slate-300">
-                  Maya Number
+                  Maya Number <span className="font-normal text-slate-500">(Optional)</span>
                 </label>
                 <input
                   type="text"
-                  required
                   value={settings.mayaNumber}
                   onChange={(e) =>
                     setSettings({ ...settings, mayaNumber: e.target.value })
                   }
+                  placeholder="Leave blank if not active yet"
                   className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3.5 py-2.5 font-mono text-sm text-[#e5b454] outline-none"
                 />
               </div>
 
               <div>
                 <label className="mb-1 block text-xs font-bold text-slate-300">
-                  Bank Name (e.g., BPI / BDO / UnionBank)
+                  Bank Name <span className="font-normal text-slate-500">(Optional — e.g., BPI / BDO)</span>
                 </label>
                 <input
                   type="text"
-                  required
                   value={settings.bankName}
                   onChange={(e) => setSettings({ ...settings, bankName: e.target.value })}
+                  placeholder="Leave blank if not active yet"
                   className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3.5 py-2.5 text-sm text-white outline-none"
                 />
               </div>
               <div>
                 <label className="mb-1 block text-xs font-bold text-slate-300">
-                  Bank Account Name
+                  Bank Account Name <span className="font-normal text-slate-500">(Optional)</span>
                 </label>
                 <input
                   type="text"
-                  required
                   value={settings.bankAccountName}
                   onChange={(e) =>
                     setSettings({ ...settings, bankAccountName: e.target.value })
                   }
+                  placeholder="Leave blank if not active yet"
                   className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3.5 py-2.5 text-sm text-white outline-none"
                 />
               </div>
               <div className="sm:col-span-2">
                 <label className="mb-1 block text-xs font-bold text-slate-300">
-                  Bank Account Number
+                  Bank Account Number <span className="font-normal text-slate-500">(Optional — leave blank to hide Bank option)</span>
                 </label>
                 <input
                   type="text"
-                  required
                   value={settings.bankAccountNumber}
                   onChange={(e) =>
                     setSettings({ ...settings, bankAccountNumber: e.target.value })
                   }
+                  placeholder="Leave blank if not active yet"
                   className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3.5 py-2.5 font-mono text-sm text-[#e5b454] outline-none"
                 />
               </div>
