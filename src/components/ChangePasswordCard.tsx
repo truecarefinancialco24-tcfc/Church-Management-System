@@ -6,12 +6,14 @@ import { CheckCircle2, Eye, EyeOff, KeyRound, Loader2, ShieldCheck } from "lucid
 interface ChangePasswordCardProps {
   title?: string;
   subtitle?: string;
+  usernameEmail?: string;
   onPasswordChanged?: () => void;
 }
 
 export function ChangePasswordCard({
   title = "Change Account Password",
   subtitle = "Use at least 8 characters. All other active sessions on other devices will be signed out automatically.",
+  usernameEmail,
   onPasswordChanged,
 }: ChangePasswordCardProps) {
   const [currentPassword, setCurrentPassword] = useState("");
@@ -96,6 +98,18 @@ export function ChangePasswordCard({
       )}
 
       <div className="space-y-3">
+        {usernameEmail && (
+          <input
+            type="email"
+            name="username"
+            autoComplete="username"
+            value={usernameEmail}
+            readOnly
+            tabIndex={-1}
+            aria-hidden="true"
+            className="sr-only"
+          />
+        )}
         <div>
           <label className="mb-1 block text-xs font-bold text-slate-300">
             Current Password *

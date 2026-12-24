@@ -20,6 +20,7 @@ export default async function SuperAdminPage() {
     churches,
     subscriptions,
     totalUsers,
+    platformUsers,
     settings,
     adminAuthRecord,
     featureRequests,
@@ -42,6 +43,26 @@ export default async function SuperAdminPage() {
         take: 100,
       }),
       prisma.user.count(),
+      prisma.user.findMany({
+        select: {
+          id: true,
+          fullName: true,
+          email: true,
+          phone: true,
+          isPlatformAdmin: true,
+          createdAt: true,
+          memberships: {
+            select: {
+              role: true,
+              church: {
+                select: { id: true, name: true, slug: true },
+              },
+            },
+          },
+        },
+        orderBy: { createdAt: "desc" },
+        take: 500,
+      }),
       prisma.platformSettings.upsert({
         where: { id: "default" },
         update: {},
@@ -72,6 +93,20 @@ export default async function SuperAdminPage() {
       isUsingDefaultPassword={isUsingDefaultPassword}
       mailerStatus={getMailerStatus()}
       totalUsers={totalUsers}
+      initialUsers={platformUsers.map((u) => ({
+        id: u.id,
+        fullName: u.fullName,
+        email: u.email,
+        phone: u.phone,
+        isPlatformAdmin: u.isPlatformAdmin,
+        createdAt: u.createdAt.toISOString(),
+        churches: u.memberships.map((m) => ({
+          id: m.church.id,
+          name: m.church.name,
+          slug: m.church.slug,
+          role: m.role,
+        })),
+      }))}
       initialChurches={churches.map((c) => ({
         id: c.id,
         name: c.name,

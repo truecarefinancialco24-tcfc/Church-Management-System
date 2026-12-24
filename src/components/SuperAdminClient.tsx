@@ -16,6 +16,7 @@ import {
   Loader2,
   Mail,
   MessageSquarePlus,
+  Search,
   Send,
   ShieldCheck,
   Sparkles,
@@ -38,6 +39,7 @@ import { PlatformPaymentSettings } from "./church-app/types";
 type SuperTab =
   | "approvals"
   | "churches"
+  | "users"
   | "requests"
   | "payments"
   | "revenue"
@@ -96,11 +98,27 @@ interface SuperSub {
   expiresAt: string | null;
 }
 
+interface SuperUser {
+  id: string;
+  fullName: string;
+  email: string;
+  phone: string | null;
+  isPlatformAdmin: boolean;
+  createdAt: string;
+  churches: Array<{
+    id: string;
+    name: string;
+    slug: string;
+    role: string;
+  }>;
+}
+
 interface SuperAdminClientProps {
   adminUser: { id: string; fullName: string; email: string };
   isUsingDefaultPassword?: boolean;
   mailerStatus: MailerStatus;
   totalUsers: number;
+  initialUsers: SuperUser[];
   initialChurches: SuperChurch[];
   initialSubscriptions: SuperSub[];
   initialSettings: PlatformPaymentSettings;
@@ -112,6 +130,7 @@ export function SuperAdminClient({
   isUsingDefaultPassword = false,
   mailerStatus,
   totalUsers,
+  initialUsers,
   initialChurches,
   initialSubscriptions,
   initialSettings,
@@ -119,6 +138,8 @@ export function SuperAdminClient({
 }: SuperAdminClientProps) {
   const [tab, setTab] = useState<SuperTab>("approvals");
   const [adminProfile, setAdminProfile] = useState(adminUser);
+  const [userSearch, setUserSearch] = useState("");
+  const [users, setUsers] = useState(initialUsers);
   const [profileName, setProfileName] = useState(adminUser.fullName);
   const [profileEmail, setProfileEmail] = useState(adminUser.email);
   const [profilePw, setProfilePw] = useState("");
@@ -348,6 +369,13 @@ export function SuperAdminClient({
         setError(data.error || "Could not update Super Admin email/name.");
       } else if (data.user) {
         setAdminProfile(data.user);
+        setUsers((prev) =>
+          prev.map((u) =>
+            u.id === data.user.id
+              ? { ...u, fullName: data.user.fullName, email: data.user.email }
+              : u
+          )
+        );
         setProfilePw("");
         showNotice(
           `Super Admin email updated to ${data.user.email}. System alerts will now go to this email.`
@@ -446,6 +474,18 @@ export function SuperAdminClient({
             </button>
 
             <button
+              onClick={() => setTab("users")}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold transition ${
+                tab === "users"
+                  ? "bg-[#e5b454] text-[#090b10]"
+                  : "bg-[#141821] text-slate-300 hover:bg-white/10"
+              }`}
+            >
+              <Users className="h-3.5 w-3.5" />
+              Users ({totalUsers})
+            </button>
+
+            <button
               onClick={() => setTab("requests")}
               className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold transition ${
                 tab === "requests"
@@ -539,7 +579,11 @@ export function SuperAdminClient({
         )}
         {/* Top Platform KPI Cards */}
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-2xl bg-gradient-to-br from-[#b47d2a] to-[#7c561a] p-5 text-white">
+          <button
+            type="button"
+            onClick={() => setTab("churches")}
+            className="rounded-2xl bg-gradient-to-br from-[#b47d2a] to-[#7c561a] p-5 text-left text-white transition hover:brightness-110"
+          >
             <div className="flex items-center justify-between text-xs text-amber-100">
               <span>Registered Churches</span>
               <Building2 className="h-4 w-4" />
@@ -548,9 +592,13 @@ export function SuperAdminClient({
             <p className="mt-1 text-[11px] text-amber-100/80">
               {basicCount} Basic • {advanceCount} Advance • {proCount} Pro
             </p>
-          </div>
+          </button>
 
-          <div className="rounded-2xl bg-gradient-to-br from-[#128a53] to-[#0b6139] p-5 text-white">
+          <button
+            type="button"
+            onClick={() => setTab("revenue")}
+            className="rounded-2xl bg-gradient-to-br from-[#128a53] to-[#0b6139] p-5 text-left text-white transition hover:brightness-110"
+          >
             <div className="flex items-center justify-between text-xs text-emerald-100">
               <span>Verified Subscription Revenue</span>
               <TrendingUp className="h-4 w-4" />
@@ -561,9 +609,13 @@ export function SuperAdminClient({
             <p className="mt-1 text-[11px] text-emerald-100/80">
               Direct platform subscription income
             </p>
-          </div>
+          </button>
 
-          <div className="rounded-2xl bg-gradient-to-br from-[#b43043] to-[#7e1f2d] p-5 text-white">
+          <button
+            type="button"
+            onClick={() => setTab("approvals")}
+            className="rounded-2xl bg-gradient-to-br from-[#b43043] to-[#7e1f2d] p-5 text-left text-white transition hover:brightness-110"
+          >
             <div className="flex items-center justify-between text-xs text-rose-100">
               <span>Pending Upgrade Approvals</span>
               <Clock className="h-4 w-4" />
@@ -572,18 +624,22 @@ export function SuperAdminClient({
             <p className="mt-1 text-[11px] text-rose-100/80">
               Awaiting your GCash/Bank verification
             </p>
-          </div>
+          </button>
 
-          <div className="rounded-2xl bg-gradient-to-br from-[#2354a8] to-[#1a3e7d] p-5 text-white">
+          <button
+            type="button"
+            onClick={() => setTab("users")}
+            className="rounded-2xl bg-gradient-to-br from-[#2354a8] to-[#1a3e7d] p-5 text-left text-white transition hover:brightness-110"
+          >
             <div className="flex items-center justify-between text-xs text-blue-100">
               <span>Total Platform Users</span>
               <Users className="h-4 w-4" />
             </div>
             <p className="mt-2 text-3xl font-extrabold">{totalUsers}</p>
             <p className="mt-1 text-[11px] text-blue-100/80">
-              Pastors, admins, leaders &amp; members
+              Click to view all accounts →
             </p>
-          </div>
+          </button>
         </div>
 
         {notice && (
@@ -853,6 +909,115 @@ export function SuperAdminClient({
             </div>
           </div>
         )}
+
+        {/* TAB 2A: ALL PLATFORM USERS DIRECTORY */}
+        {tab === "users" && (() => {
+          const q = userSearch.trim().toLowerCase();
+          const filteredUsers = q
+            ? users.filter(
+                (u) =>
+                  u.fullName.toLowerCase().includes(q) ||
+                  u.email.toLowerCase().includes(q) ||
+                  (u.phone || "").toLowerCase().includes(q) ||
+                  u.churches.some((c) => c.name.toLowerCase().includes(q))
+              )
+            : users;
+
+          return (
+            <div className="space-y-4 rounded-3xl border border-white/10 bg-[#141821] p-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="flex items-center gap-2 text-base font-bold text-white">
+                    <Users className="h-4 w-4 text-[#e5b454]" />
+                    All Platform Users ({totalUsers})
+                  </h2>
+                  <p className="mt-0.5 text-xs text-slate-400">
+                    Every registered Super Admin, Pastor, Church Admin, Leader, and Member across {settings.platformName}.
+                  </p>
+                </div>
+                <div className="relative w-full sm:w-72">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+                  <input
+                    type="text"
+                    value={userSearch}
+                    onChange={(e) => setUserSearch(e.target.value)}
+                    placeholder="Search name, email, phone, church..."
+                    className="w-full rounded-xl border border-white/10 bg-[#0b0e15] py-2 pl-8 pr-3 text-xs text-white outline-none focus:border-[#e5b454]"
+                  />
+                </div>
+              </div>
+
+              {filteredUsers.length === 0 ? (
+                <p className="rounded-2xl border border-dashed border-white/15 p-8 text-center text-xs text-slate-400">
+                  No users match your search.
+                </p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-white/10 text-[11px] uppercase text-slate-400">
+                      <tr>
+                        <th className="pb-2.5 pr-4">User</th>
+                        <th className="pb-2.5 pr-4">Contact</th>
+                        <th className="pb-2.5 pr-4">Role / Churches</th>
+                        <th className="pb-2.5">Registered</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-white/5">
+                      {filteredUsers.map((u) => (
+                        <tr key={u.id}>
+                          <td className="py-3.5 pr-4">
+                            <div className="flex items-center gap-2.5">
+                              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#e5b454]/20 text-[11px] font-extrabold text-[#e5b454]">
+                                {u.fullName.slice(0, 2).toUpperCase()}
+                              </div>
+                              <div>
+                                <p className="font-bold text-white">{u.fullName}</p>
+                                {u.isPlatformAdmin && (
+                                  <span className="inline-flex items-center gap-1 rounded-full bg-[#e5b454]/20 px-2 py-0.5 text-[9px] font-extrabold uppercase text-[#e5b454]">
+                                    <Crown className="h-2.5 w-2.5" /> Super Admin
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </td>
+                          <td className="py-3.5 pr-4">
+                            <p className="font-mono text-slate-200">{u.email}</p>
+                            {u.phone && (
+                              <p className="text-[11px] text-slate-400">{u.phone}</p>
+                            )}
+                          </td>
+                          <td className="py-3.5 pr-4">
+                            {u.churches.length === 0 ? (
+                              <span className="text-[11px] text-slate-500">
+                                {u.isPlatformAdmin ? "Platform Owner (All)" : "No church joined yet"}
+                              </span>
+                            ) : (
+                              <div className="flex flex-wrap gap-1.5">
+                                {u.churches.map((ch) => (
+                                  <Link
+                                    key={`${u.id}-${ch.id}`}
+                                    href={`/c/${ch.slug}`}
+                                    className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-[#0b0e15] px-2.5 py-0.5 text-[10px] font-bold text-slate-200 hover:border-[#e5b454]/50"
+                                  >
+                                    <span>{ch.name}</span>
+                                    <span className="text-[#e5b454]">• {ch.role}</span>
+                                  </Link>
+                                ))}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-3.5 text-[11px] text-slate-400">
+                            {formatDate(u.createdAt)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         {/* TAB 2B: CUSTOM FEATURE REQUESTS INBOX */}
         {tab === "requests" && (
@@ -1351,6 +1516,7 @@ export function SuperAdminClient({
             <ChangePasswordCard
               title="Change Super Admin Password"
               subtitle={`Protects your Platform Super Admin account (${adminProfile.email}) and automatically revokes all other sessions.`}
+              usernameEmail={adminProfile.email}
               onPasswordChanged={() => setDefaultPwWarning(false)}
             />
 
