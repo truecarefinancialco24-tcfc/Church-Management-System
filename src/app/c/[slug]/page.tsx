@@ -11,6 +11,8 @@ import {
   getChurchMembership,
 } from "@/lib/tenant";
 import { parseCustomModules } from "@/lib/custom-modules";
+import { getSubscriptionLifecycle } from "@/lib/plans";
+import { maybeSendChurchRenewalReminder } from "@/lib/subscription-alerts";
 import { ChurchPortalClient } from "@/components/ChurchPortalClient";
 
 export const dynamic = "force-dynamic";
@@ -30,6 +32,12 @@ export default async function ChurchPortalPage({
   const isFinance = canManageFinance(membership?.role);
   const isAdminLeader = canAccessAdmin(membership?.role);
   const customModules = parseCustomModules(church.customModules);
+  const lifecycle = getSubscriptionLifecycle(church.planExpiresAt);
+
+  // Automatically dispatch stage-deduplicated Gmail renewal reminder when nearing/past expiry
+  if (lifecycle.state !== "ACTIVE") {
+    await maybeSendChurchRenewalReminder(church.id).catch(() => {});
+  }
 
   const [
     members,
@@ -216,6 +224,7 @@ export default async function ChurchPortalPage({
       user={
         user ? { id: user.id, fullName: user.fullName, email: user.email } : null
       }
+      isPlatformAdmin={Boolean(user?.isPlatformAdmin)}
       membership={
         membership
           ? {

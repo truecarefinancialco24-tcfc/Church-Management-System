@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  AlertTriangle,
   BarChart3,
   Bell,
   BookOpen,
@@ -24,7 +25,12 @@ import {
   Users,
   UsersRound,
 } from "lucide-react";
-import { getPlan, normalizePlanTier } from "@/lib/plans";
+import {
+  getPlan,
+  getSubscriptionLifecycle,
+  normalizePlanTier,
+} from "@/lib/plans";
+import { formatDate } from "@/lib/format";
 import { ChurchEmblem } from "./ChurchEmblem";
 import { DashboardView } from "./church-app/DashboardView";
 import { MembersView } from "./church-app/MembersView";
@@ -36,6 +42,7 @@ import { ReportsView } from "./church-app/ReportsView";
 import { MoreView } from "./church-app/MoreView";
 import { BillingView } from "./church-app/BillingView";
 import { UpgradeGateCard } from "./church-app/UpgradeGateCard";
+import { SubscriptionLockedScreen } from "./church-app/SubscriptionLockedScreen";
 import { SermonsView } from "./church-app/SermonsView";
 import { BookingsView } from "./church-app/BookingsView";
 import { FeatureRequestView } from "./church-app/FeatureRequestView";
@@ -64,6 +71,7 @@ import {
 interface ChurchPortalClientProps {
   church: ChurchInfo;
   user: { id: string; fullName: string; email: string } | null;
+  isPlatformAdmin?: boolean;
   membership: {
     id: string;
     role: string;
@@ -94,6 +102,7 @@ interface ChurchPortalClientProps {
 export function ChurchPortalClient({
   church: initialChurch,
   user,
+  isPlatformAdmin = false,
   membership: initialMembership,
   permissions,
   initialMembers,
@@ -135,6 +144,55 @@ export function ChurchPortalClient({
 
   const planTier = normalizePlanTier(church.planTier);
   const activePlan = getPlan(planTier);
+  const lifecycle = getSubscriptionLifecycle(church.planExpiresAt);
+
+  function handlePlanUpdated(updated: {
+    mode: "ACTIVATED" | "PENDING_APPROVAL";
+    planTier: string;
+    billingCycle: string;
+    planExpiresAt: string | null;
+    isVerified: boolean;
+    record: SubscriptionRecordItem;
+  }) {
+    if (updated.mode === "ACTIVATED") {
+      setChurch((prev) => ({
+        ...prev,
+        planTier: updated.planTier,
+        billingCycle: updated.billingCycle,
+        planExpiresAt: updated.planExpiresAt,
+        isVerified: updated.isVerified,
+      }));
+      setSubscriptions((prev) => [
+        updated.record,
+        ...prev.map((s) =>
+          s.status === "ACTIVE" ? { ...s, status: "SUPERSEDED" } : s
+        ),
+      ]);
+    } else {
+      setSubscriptions((prev) => [updated.record, ...prev]);
+    }
+  }
+
+  // OPTION A FULL LOCK: Block church workspace once grace period expires
+  if (lifecycle.isLocked) {
+    return (
+      <SubscriptionLockedScreen
+        church={church}
+        lifecycle={lifecycle}
+        user={user}
+        canManageChurch={permissions.canManageChurch}
+        isPlatformAdmin={isPlatformAdmin}
+        usage={{
+          members: members.length,
+          lifeGroups: groups.length,
+          givingChannels: initialChannels.length,
+        }}
+        history={subscriptions}
+        platformSettings={platformSettings}
+        onPlanUpdated={handlePlanUpdated}
+      />
+    );
+  }
 
   const latestDate =
     attendance.length > 0
@@ -417,6 +475,58 @@ export function ChurchPortalClient({
           </header>
 
           <main className="mx-auto w-full max-w-2xl flex-1 px-4 py-5">
+            {(lifecycle.state === "EXPIRING_SOON" ||
+              lifecycle.state === "GRACE_PERIOD") &&
+              screen !== "billing" && (
+                <div
+                  className={`mb-4 flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border px-4 py-3 text-xs ${
+                    lifecycle.state === "GRACE_PERIOD"
+                      ? "border-rose-500/50 bg-rose-500/15 text-rose-200"
+                      : "border-amber-500/40 bg-amber-500/15 text-amber-200"
+                  }`}
+                >
+                  <div className="flex items-start gap-2.5">
+                    <AlertTriangle
+                      className={`mt-0.5 h-4 w-4 shrink-0 ${
+                        lifecycle.state === "GRACE_PERIOD"
+                          ? "text-rose-400"
+                          : "text-amber-400"
+                      }`}
+                    />
+                    <div>
+                      <p className="font-extrabold text-white">
+                        {lifecycle.state === "GRACE_PERIOD"
+                          ? `Subscription Expired — ${lifecycle.graceDaysLeft} day${
+                              lifecycle.graceDaysLeft === 1 ? "" : "s"
+                            } left before workspace locks`
+                          : `${planTier} Plan expires in ${lifecycle.daysRemaining} day${
+                              lifecycle.daysRemaining === 1 ? "" : "s"
+                            }`}
+                      </p>
+                      <p className="mt-0.5 text-[11px] opacity-90">
+                        {lifecycle.state === "GRACE_PERIOD"
+                          ? "Renew now so your church app stays online without interruption."
+                          : `Expiry date: ${
+                              lifecycle.expiresAtIso
+                                ? formatDate(lifecycle.expiresAtIso)
+                                : "soon"
+                            }. Renew early or save 30% on Yearly!`}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => setScreen("billing")}
+                    className={`shrink-0 rounded-xl px-3.5 py-2 text-[11px] font-extrabold ${
+                      lifecycle.state === "GRACE_PERIOD"
+                        ? "bg-rose-500 text-white hover:bg-rose-400"
+                        : "bg-[#e5b454] text-[#090b10] hover:brightness-110"
+                    }`}
+                  >
+                    Renew Now
+                  </button>
+                </div>
+              )}
+
             {screen === "home" && (
               <DashboardView
                 church={church}
@@ -544,25 +654,7 @@ export function ChurchPortalClient({
                 history={subscriptions}
                 platformSettings={platformSettings}
                 onNavigate={setScreen}
-                onPlanUpdated={(updated) => {
-                  if (updated.mode === "ACTIVATED") {
-                    setChurch((prev) => ({
-                      ...prev,
-                      planTier: updated.planTier,
-                      billingCycle: updated.billingCycle,
-                      planExpiresAt: updated.planExpiresAt,
-                      isVerified: updated.isVerified,
-                    }));
-                    setSubscriptions((prev) => [
-                      updated.record,
-                      ...prev.map((s) =>
-                        s.status === "ACTIVE" ? { ...s, status: "SUPERSEDED" } : s
-                      ),
-                    ]);
-                  } else {
-                    setSubscriptions((prev) => [updated.record, ...prev]);
-                  }
-                }}
+                onPlanUpdated={handlePlanUpdated}
               />
             )}
 

@@ -4,6 +4,23 @@ export type BillingCycle = "MONTHLY" | "YEARLY";
 export const YEARLY_DISCOUNT_PERCENT = 30;
 export const BASIC_FREE_MONTHS = 6;
 export const BASIC_FREE_DAYS = 180;
+export const RENEWAL_WARNING_DAYS = 7;
+export const EXPIRY_GRACE_DAYS = 3;
+
+export type SubscriptionLifecycleState =
+  | "ACTIVE"
+  | "EXPIRING_SOON"
+  | "GRACE_PERIOD"
+  | "LOCKED";
+
+export interface SubscriptionLifecycleInfo {
+  state: SubscriptionLifecycleState;
+  daysRemaining: number | null;
+  graceDaysLeft: number;
+  isLocked: boolean;
+  expiresAtIso: string | null;
+  lockDateIso: string | null;
+}
 
 export interface PlanDefinition {
   tier: PlanTier;
@@ -159,6 +176,96 @@ export function getBasicTrialDaysLeft(
   const exp = typeof planExpiresAt === "string" ? new Date(planExpiresAt) : planExpiresAt;
   const diffMs = exp.getTime() - Date.now();
   return Math.max(0, Math.ceil(diffMs / 86400000));
+}
+
+export function getSubscriptionLifecycle(
+  planExpiresAt?: Date | string | null
+): SubscriptionLifecycleInfo {
+  if (!planExpiresAt) {
+    return {
+      state: "ACTIVE",
+      daysRemaining: null,
+      graceDaysLeft: 0,
+      isLocked: false,
+      expiresAtIso: null,
+      lockDateIso: null,
+    };
+  }
+
+  const exp = typeof planExpiresAt === "string" ? new Date(planExpiresAt) : planExpiresAt;
+  const expMs = exp.getTime();
+  if (Number.isNaN(expMs)) {
+    return {
+      state: "ACTIVE",
+      daysRemaining: null,
+      graceDaysLeft: 0,
+      isLocked: false,
+      expiresAtIso: null,
+      lockDateIso: null,
+    };
+  }
+
+  const nowMs = Date.now();
+  const lockDate = new Date(expMs + EXPIRY_GRACE_DAYS * 86400000);
+  const diffMs = expMs - nowMs;
+
+  if (diffMs > RENEWAL_WARNING_DAYS * 86400000) {
+    return {
+      state: "ACTIVE",
+      daysRemaining: Math.ceil(diffMs / 86400000),
+      graceDaysLeft: 0,
+      isLocked: false,
+      expiresAtIso: exp.toISOString(),
+      lockDateIso: lockDate.toISOString(),
+    };
+  }
+
+  if (diffMs > 0) {
+    return {
+      state: "EXPIRING_SOON",
+      daysRemaining: Math.ceil(diffMs / 86400000),
+      graceDaysLeft: 0,
+      isLocked: false,
+      expiresAtIso: exp.toISOString(),
+      lockDateIso: lockDate.toISOString(),
+    };
+  }
+
+  const graceMsLeft = lockDate.getTime() - nowMs;
+  if (graceMsLeft > 0) {
+    return {
+      state: "GRACE_PERIOD",
+      daysRemaining: 0,
+      graceDaysLeft: Math.ceil(graceMsLeft / 86400000),
+      isLocked: false,
+      expiresAtIso: exp.toISOString(),
+      lockDateIso: lockDate.toISOString(),
+    };
+  }
+
+  return {
+    state: "LOCKED",
+    daysRemaining: 0,
+    graceDaysLeft: 0,
+    isLocked: true,
+    expiresAtIso: exp.toISOString(),
+    lockDateIso: lockDate.toISOString(),
+  };
+}
+
+export type RenewalReminderStage = "7D" | "3D" | "1D" | "GRACE" | "LOCKED";
+
+export function getRenewalReminderStage(
+  lifecycle: SubscriptionLifecycleInfo
+): RenewalReminderStage | null {
+  if (lifecycle.state === "LOCKED") return "LOCKED";
+  if (lifecycle.state === "GRACE_PERIOD") return "GRACE";
+  if (lifecycle.state === "EXPIRING_SOON" && lifecycle.daysRemaining !== null) {
+    if (lifecycle.daysRemaining <= 1) return "1D";
+    if (lifecycle.daysRemaining <= 3) return "3D";
+    return "7D";
+  }
+  return null;
 }
 
 export function computePlanPrice(tier: PlanTier, cycle: BillingCycle) {

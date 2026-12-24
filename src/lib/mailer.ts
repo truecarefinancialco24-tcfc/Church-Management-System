@@ -595,3 +595,81 @@ export async function notifySuperAdminFeatureRequest(params: {
     html: wrapBrandedEmail("New Custom Feature Request", bodyHtml, cfg.appUrl),
   });
 }
+
+export async function sendRenewalReminderEmail(params: {
+  toEmails: string[];
+  churchName: string;
+  slug: string;
+  planTier: string;
+  stage: "7D" | "3D" | "1D" | "GRACE" | "LOCKED";
+  daysRemaining: number | null;
+  graceDaysLeft: number;
+  expiresAtIso: string | null;
+  lockDateIso: string | null;
+}): Promise<SendEmailResult> {
+  const cfg = getMailerConfig();
+  const churchUrl = `${cfg.appUrl}/c/${params.slug}`;
+  const expiresLabel = params.expiresAtIso
+    ? new Date(params.expiresAtIso).toDateString()
+    : "soon";
+  const lockLabel = params.lockDateIso
+    ? new Date(params.lockDateIso).toDateString()
+    : "soon";
+
+  let subject = "";
+  let bannerTitle = "";
+  let headline = "";
+  let details = "";
+
+  if (params.stage === "LOCKED") {
+    subject = `Action Required: ${params.churchName} Workspace is Paused — Renew Now`;
+    bannerTitle = "Subscription Expired — Workspace Paused";
+    headline = `Your <strong>${escapeHtml(params.planTier)}</strong> plan for <strong>${escapeHtml(
+      params.churchName
+    )}</strong> has expired and the 3-day grace period has ended.`;
+    details = `Your church workspace is currently paused for members, but <strong>100% of your church records, members, giving logs, and settings are completely safe</strong>. Sign in as Pastor/Admin to renew via GCash, Maya, or Bank Transfer and unlock your app immediately once approved.`;
+  } else if (params.stage === "GRACE") {
+    subject = `URGENT: ${params.churchName} Subscription Expired (${params.graceDaysLeft}d Grace Period Left)`;
+    bannerTitle = "Grace Period — Renew Before Lock";
+    headline = `Your <strong>${escapeHtml(params.planTier)}</strong> plan expired on <strong>${escapeHtml(
+      expiresLabel
+    )}</strong>.`;
+    details = `You have <strong>${params.graceDaysLeft} day${
+      params.graceDaysLeft === 1 ? "" : "s"
+    } left</strong> in your grace period. Your workspace will pause on <strong>${escapeHtml(
+      lockLabel
+    )}</strong> unless renewed. Renew now to keep Sunday attendance, giving, and church access uninterrupted.`;
+  } else {
+    const d = params.daysRemaining ?? 7;
+    subject = `Renewal Reminder: ${params.churchName} (${params.planTier}) expires in ${d} day${
+      d === 1 ? "" : "s"
+    }`;
+    bannerTitle = "Upcoming Subscription Renewal";
+    headline = `Your <strong>${escapeHtml(params.planTier)}</strong> plan for <strong>${escapeHtml(
+      params.churchName
+    )}</strong> will expire in <strong>${d} day${d === 1 ? "" : "s"}</strong> (${escapeHtml(
+      expiresLabel
+    )}).`;
+    details = `Renew early (Save <strong>30%</strong> with Yearly billing!) so your church leadership and congregation enjoy zero interruption.`;
+  }
+
+  const bodyHtml = `
+    <p style="margin:0 0 12px;">${headline}</p>
+    <p style="margin:0 0 16px;color:#cbd5e1;">${details}</p>
+    <div style="background:#0b0e15;border:1px solid rgba(229,180,84,0.35);border-radius:12px;padding:14px 16px;margin:14px 0;">
+      <p style="margin:0 0 6px;"><strong>Church:</strong> ${escapeHtml(params.churchName)}</p>
+      <p style="margin:0 0 6px;"><strong>Current Plan:</strong> ${escapeHtml(params.planTier)}</p>
+      <p style="margin:0;"><strong>Expiry Date:</strong> ${escapeHtml(expiresLabel)}</p>
+    </div>
+    <p style="margin:16px 0 0;">
+      <a href="${escapeHtml(churchUrl)}" style="display:inline-block;background:#e5b454;color:#090b10;font-weight:800;text-decoration:none;padding:11px 20px;border-radius:10px;font-size:13px;">Open Church App &amp; Renew Plan</a>
+    </p>
+  `;
+
+  return sendEmail({
+    to: params.toEmails,
+    subject,
+    html: wrapBrandedEmail(bannerTitle, bodyHtml, cfg.appUrl),
+    text: `${params.churchName} (${params.planTier}) renewal notice. Open ${churchUrl} to renew.`,
+  });
+}

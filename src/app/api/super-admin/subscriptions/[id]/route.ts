@@ -85,6 +85,8 @@ export async function PATCH(
           planTier: record.planTier,
           billingCycle: record.billingCycle,
           planExpiresAt: expiresAt,
+          lastReminderStage: null,
+          lastReminderSentAt: null,
           ...(record.planTier === "PRO" ? { isVerified: true } : {}),
         },
       }),

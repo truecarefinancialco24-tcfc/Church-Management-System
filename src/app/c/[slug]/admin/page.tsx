@@ -9,6 +9,7 @@ import {
   getChurchBySlug,
   getChurchMembership,
 } from "@/lib/tenant";
+import { getSubscriptionLifecycle } from "@/lib/plans";
 import { ChurchAdminClient } from "@/components/ChurchAdminClient";
 
 export const dynamic = "force-dynamic";
@@ -29,6 +30,12 @@ export default async function ChurchAdminPage({
 
   const membership = await getChurchMembership(church.id, user.id);
   if (!membership || !canAccessAdmin(membership.role)) {
+    redirect(`/c/${slug}`);
+  }
+
+  // Enforce Option A Full Lock on Admin settings page too
+  const lifecycle = getSubscriptionLifecycle(church.planExpiresAt);
+  if (lifecycle.isLocked && !user.isPlatformAdmin) {
     redirect(`/c/${slug}`);
   }
 

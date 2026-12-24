@@ -31,6 +31,7 @@ import {
   CustomModulesConfig,
   parseCustomModules,
 } from "@/lib/custom-modules";
+import { getSubscriptionLifecycle } from "@/lib/plans";
 import { formatCurrency, formatDate, formatDateTime } from "@/lib/format";
 import { ChurchEmblem } from "./ChurchEmblem";
 import { ChangePasswordCard } from "./ChangePasswordCard";
@@ -145,6 +146,7 @@ export function SuperAdminClient({
   const [profilePw, setProfilePw] = useState("");
   const [savingProfile, setSavingProfile] = useState(false);
   const [sendingTestEmail, setSendingTestEmail] = useState(false);
+  const [sendingBatchReminders, setSendingBatchReminders] = useState(false);
   const [defaultPwWarning, setDefaultPwWarning] = useState(isUsingDefaultPassword);
   const [churches, setChurches] = useState(initialChurches);
   const [subs, setSubs] = useState(initialSubscriptions);
@@ -405,6 +407,33 @@ export function SuperAdminClient({
       }
     } finally {
       setSendingTestEmail(false);
+    }
+  }
+
+  async function handleSendRenewalReminders(churchId?: string) {
+    if (churchId) {
+      setBusyId(`remind-${churchId}`);
+    } else {
+      setSendingBatchReminders(true);
+    }
+    setError(null);
+    try {
+      const res = await fetch("/api/super-admin/churches/reminders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(
+          churchId ? { churchId, force: true } : { force: false }
+        ),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Could not send renewal reminder.");
+      } else {
+        showNotice(data.message || "Renewal reminder sent.");
+      }
+    } finally {
+      setBusyId(null);
+      setSendingBatchReminders(false);
     }
   }
 
@@ -782,15 +811,36 @@ export function SuperAdminClient({
         {/* TAB 2: ALL CHURCHES DIRECTORY & OVERRIDES */}
         {tab === "churches" && (
           <div className="rounded-3xl border border-white/10 bg-[#141821] p-5">
-            <h2 className="mb-4 text-base font-bold text-white">
-              All Registered Churches on {settings.platformName}
-            </h2>
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-white">
+                  All Registered Churches on {settings.platformName}
+                </h2>
+                <p className="text-[11px] text-slate-400">
+                  Expired subscriptions pause automatically after a 3-day grace period.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={sendingBatchReminders || churches.length === 0}
+                onClick={() => handleSendRenewalReminders()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#e5b454]/40 bg-[#e5b454]/10 px-3.5 py-2 text-xs font-extrabold text-[#e5b454] hover:bg-[#e5b454]/20 disabled:opacity-50"
+              >
+                {sendingBatchReminders ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Mail className="h-3.5 w-3.5" />
+                )}
+                Send Due Renewal Reminders
+              </button>
+            </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-white/10 text-[11px] uppercase text-slate-400">
                   <tr>
                     <th className="pb-2.5 pr-4">Church</th>
                     <th className="pb-2.5 pr-4">Members / Groups</th>
+                    <th className="pb-2.5 pr-4">Subscription Status</th>
                     <th className="pb-2.5 pr-4">Verified Badge</th>
                     <th className="pb-2.5 pr-4">Plan Override</th>
                     <th className="pb-2.5 pr-4">Exclusive Custom Add-Ons</th>
@@ -798,7 +848,9 @@ export function SuperAdminClient({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/5">
-                  {churches.map((c) => (
+                  {churches.map((c) => {
+                    const lc = getSubscriptionLifecycle(c.planExpiresAt);
+                    return (
                     <tr key={c.id}>
                       <td className="py-3.5 pr-4">
                         <div className="flex items-center gap-2.5">
@@ -813,6 +865,49 @@ export function SuperAdminClient({
                       </td>
                       <td className="py-3.5 pr-4 text-slate-300">
                         {c.memberCount} members • {c.lifeGroupCount} groups
+                      </td>
+                      <td className="py-3.5 pr-4">
+                        <div className="space-y-1">
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase ${
+                              lc.state === "LOCKED"
+                                ? "bg-rose-500/20 text-rose-300"
+                                : lc.state === "GRACE_PERIOD"
+                                  ? "bg-orange-500/20 text-orange-300"
+                                  : lc.state === "EXPIRING_SOON"
+                                    ? "bg-amber-400/20 text-amber-300"
+                                    : "bg-emerald-500/20 text-emerald-300"
+                            }`}
+                          >
+                            {lc.state === "LOCKED"
+                              ? "LOCKED"
+                              : lc.state === "GRACE_PERIOD"
+                                ? `GRACE (${lc.graceDaysLeft}d)`
+                                : lc.state === "EXPIRING_SOON"
+                                  ? `EXPIRING (${lc.daysRemaining}d)`
+                                  : lc.daysRemaining !== null
+                                    ? `ACTIVE (${lc.daysRemaining}d)`
+                                    : "ACTIVE"}
+                          </span>
+                          {c.planExpiresAt && (
+                            <p className="text-[10px] text-slate-400">
+                              Exp: {formatDate(c.planExpiresAt)}
+                            </p>
+                          )}
+                          <button
+                            type="button"
+                            disabled={busyId === `remind-${c.id}`}
+                            onClick={() => handleSendRenewalReminders(c.id)}
+                            className="inline-flex items-center gap-1 text-[10px] font-bold text-[#e5b454] hover:underline disabled:opacity-50"
+                          >
+                            {busyId === `remind-${c.id}` ? (
+                              <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                            ) : (
+                              <Send className="h-2.5 w-2.5" />
+                            )}
+                            Remind Email
+                          </button>
+                        </div>
                       </td>
                       <td className="py-3.5 pr-4">
                         <button
@@ -903,7 +998,8 @@ export function SuperAdminClient({
                         </Link>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

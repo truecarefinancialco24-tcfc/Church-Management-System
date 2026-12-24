@@ -65,8 +65,11 @@ model Church {
   billingCycle    String    @default("MONTHLY")
   planExpiresAt   DateTime?
   // Per-church custom add-on feature flags JSON (controlled by Platform Super Admin)
-  customModules   String    @default("{}")
-  createdAt       DateTime  @default(now())
+  customModules      String    @default("{}")
+  // Renewal reminder tracking (7D | 3D | 1D | GRACE | LOCKED)
+  lastReminderStage  String?
+  lastReminderSentAt DateTime?
+  createdAt          DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
   memberships        ChurchMembership[]

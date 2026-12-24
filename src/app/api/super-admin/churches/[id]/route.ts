@@ -67,9 +67,11 @@ export async function PATCH(
           ? {
               planTier: nextTier,
               billingCycle: nextCycle,
+              lastReminderStage: null,
+              lastReminderSentAt: null,
               planExpiresAt:
                 nextTier === "BASIC"
-                  ? null
+                  ? new Date(Date.now() + 180 * 86400000)
                   : new Date(
                       Date.now() + (nextCycle === "YEARLY" ? 365 : 30) * 86400000
                     ),
