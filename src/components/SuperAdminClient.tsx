@@ -1209,13 +1209,13 @@ export function SuperAdminClient({
         {/* TAB 5: PLATFORM SECURITY & EMAIL / OTP */}
         {tab === "security" && (
           <div className="mx-auto max-w-2xl space-y-5">
-            {/* Brevo Email & OTP Card */}
+            {/* System Email & OTP Card */}
             <div className="rounded-3xl border border-white/10 bg-[#141821] p-6 space-y-4">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
                   <h3 className="flex items-center gap-2 text-base font-bold text-white">
                     <Mail className="h-4 w-4 text-[#e5b454]" />
-                    System Email &amp; 6-Digit OTP (Brevo)
+                    System Email &amp; 6-Digit OTP ({mailerStatus.configured ? mailerStatus.provider : "Direct Gmail"})
                   </h3>
                   <p className="mt-1 text-xs text-slate-400">
                     Powers Forgot Password OTP codes and automatic email alerts to{" "}
@@ -1230,16 +1230,18 @@ export function SuperAdminClient({
                       : "bg-amber-400/20 text-amber-300"
                   }`}
                 >
-                  {mailerStatus.configured ? "Brevo Connected" : "Needs API Key"}
+                  {mailerStatus.configured ? `${mailerStatus.provider} Connected` : "Needs Gmail Webhook"}
                 </span>
               </div>
 
               <div className="grid gap-2 rounded-2xl border border-white/10 bg-[#0b0e15] p-3.5 text-xs sm:grid-cols-2">
                 <div>
                   <span className="text-[10px] font-bold uppercase text-slate-500">
-                    Sender Email (Brevo)
+                    Active Provider
                   </span>
-                  <p className="font-mono text-slate-200">{mailerStatus.senderEmail}</p>
+                  <p className="font-mono text-slate-200">
+                    {mailerStatus.configured ? mailerStatus.provider : "Not connected yet"}
+                  </p>
                 </div>
                 <div>
                   <span className="text-[10px] font-bold uppercase text-slate-500">
@@ -1252,17 +1254,18 @@ export function SuperAdminClient({
               {!mailerStatus.configured && (
                 <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs text-amber-200/90 space-y-1.5">
                   <p className="font-bold text-amber-300">
-                    How to activate real Emails &amp; OTP (2 minutes):
+                    How to activate Direct Gmail &amp; OTP (2 minutes, 100% Free, No SMS needed):
                   </p>
                   <p>
-                    1. In Brevo, verify <code className="rounded bg-black/30 px-1">{mailerStatus.senderEmail}</code> under <strong>Senders &amp; IP</strong>, then copy an API key under <strong>SMTP &amp; API → API Keys</strong>.
+                    1. Open <strong>script.google.com</strong> signed in as <code className="rounded bg-black/30 px-1">{adminProfile.email}</code>, paste the ChurchOne Gmail Mailer script, and click <strong>Deploy → New deployment → Web app</strong> (Execute as: <strong>Me</strong>, Who has access: <strong>Anyone</strong>).
                   </p>
                   <p>
-                    2. In Cloudflare Dashboard → <strong>Workers &amp; Pages → church-one → Settings → Variables and Secrets</strong>, add a Secret named{" "}
-                    <code className="rounded bg-black/30 px-1 font-bold text-white">BREVO_API_KEY</code>.
+                    2. In Cloudflare Dashboard → <strong>Workers &amp; Pages → church-one → Settings → Variables and Secrets</strong>, add Secrets{" "}
+                    <code className="rounded bg-black/30 px-1 font-bold text-white">GMAIL_WEBHOOK_URL</code> and{" "}
+                    <code className="rounded bg-black/30 px-1 font-bold text-white">GMAIL_WEBHOOK_SECRET</code>.
                   </p>
                   <p>
-                    3. Click <strong>Send Test Email</strong> below to verify delivery to your Gmail!
+                    3. Click <strong>Send Test Email</strong> below to verify instant delivery to your Gmail Inbox!
                   </p>
                 </div>
               )}

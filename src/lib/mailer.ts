@@ -1,16 +1,25 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { prisma } from "@/lib/prisma";
 
-interface BrevoEnvConfig {
-  apiKey: string;
+interface MailerEnvConfig {
+  gmailWebhookUrl: string;
+  gmailWebhookSecret: string;
+  resendApiKey: string;
+  brevoApiKey: string;
   senderEmail: string;
   senderName: string;
   appUrl: string;
 }
 
+export type MailerProviderName =
+  | "Gmail (Apps Script)"
+  | "Resend"
+  | "Brevo"
+  | "Not Configured";
+
 export interface MailerStatus {
   configured: boolean;
-  provider: "Brevo";
+  provider: MailerProviderName;
   senderEmail: string;
   senderName: string;
 }
@@ -18,6 +27,7 @@ export interface MailerStatus {
 export interface SendEmailResult {
   sent: boolean;
   skipped?: boolean;
+  provider?: MailerProviderName;
   messageId?: string;
   error?: string;
 }
@@ -36,22 +46,39 @@ function readRuntimeEnv(key: string): string {
   return (process.env[key] || "").trim();
 }
 
-function getBrevoConfig(): BrevoEnvConfig {
+function getMailerConfig(): MailerEnvConfig {
   return {
-    apiKey: readRuntimeEnv("BREVO_API_KEY"),
+    gmailWebhookUrl: readRuntimeEnv("GMAIL_WEBHOOK_URL"),
+    gmailWebhookSecret: readRuntimeEnv("GMAIL_WEBHOOK_SECRET"),
+    resendApiKey: readRuntimeEnv("RESEND_API_KEY"),
+    brevoApiKey: readRuntimeEnv("BREVO_API_KEY"),
     senderEmail:
-      readRuntimeEnv("BREVO_SENDER_EMAIL") || "newbornchurch21@gmail.com",
-    senderName: readRuntimeEnv("BREVO_SENDER_NAME") || "ChurchOne",
+      readRuntimeEnv("MAIL_SENDER_EMAIL") ||
+      readRuntimeEnv("BREVO_SENDER_EMAIL") ||
+      "newbornchurch21@gmail.com",
+    senderName:
+      readRuntimeEnv("MAIL_SENDER_NAME") ||
+      readRuntimeEnv("BREVO_SENDER_NAME") ||
+      "ChurchOne",
     appUrl:
       readRuntimeEnv("APP_URL") || "https://church-one.fynx-ph.workers.dev",
   };
 }
 
 export function getMailerStatus(): MailerStatus {
-  const cfg = getBrevoConfig();
+  const cfg = getMailerConfig();
+  let provider: MailerProviderName = "Not Configured";
+  if (cfg.gmailWebhookUrl) {
+    provider = "Gmail (Apps Script)";
+  } else if (cfg.resendApiKey) {
+    provider = "Resend";
+  } else if (cfg.brevoApiKey) {
+    provider = "Brevo";
+  }
+
   return {
-    configured: cfg.apiKey.length > 0,
-    provider: "Brevo",
+    configured: provider !== "Not Configured",
+    provider,
     senderEmail: cfg.senderEmail,
     senderName: cfg.senderName,
   };
@@ -101,71 +128,214 @@ function wrapBrandedEmail(title: string, bodyHtml: string, appUrl: string): stri
 </html>`;
 }
 
+async function sendViaGmailWebhook(
+  cfg: MailerEnvConfig,
+  recipients: string[],
+  subject: string,
+  html: string,
+  text?: string
+): Promise<SendEmailResult> {
+  try {
+    const res = await fetch(cfg.gmailWebhookUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "text/plain;charset=utf-8",
+        Accept: "application/json",
+      },
+      redirect: "follow",
+      body: JSON.stringify({
+        secret: cfg.gmailWebhookSecret,
+        to: recipients.join(","),
+        subject,
+        html,
+        text: text || subject,
+        senderName: cfg.senderName,
+      }),
+    });
+
+    const rawText = await res.text();
+    let parsed: { ok?: boolean; error?: string } = {};
+    try {
+      parsed = JSON.parse(rawText) as { ok?: boolean; error?: string };
+    } catch {
+      if (rawText.includes("<title>Sign in") || rawText.includes("accounts.google.com")) {
+        return {
+          sent: false,
+          provider: "Gmail (Apps Script)",
+          error:
+            'Google Apps Script asked for sign-in. Make sure "Who has access" is set to "Anyone" when deploying the Web App.',
+        };
+      }
+      return {
+        sent: false,
+        provider: "Gmail (Apps Script)",
+        error: `Unexpected response from Google Apps Script (HTTP ${res.status}).`,
+      };
+    }
+
+    if (!res.ok || !parsed.ok) {
+      return {
+        sent: false,
+        provider: "Gmail (Apps Script)",
+        error: parsed.error || `Gmail Apps Script error (HTTP ${res.status})`,
+      };
+    }
+
+    return {
+      sent: true,
+      provider: "Gmail (Apps Script)",
+      messageId: `gmail-${Date.now()}`,
+    };
+  } catch (err) {
+    console.error("Gmail Apps Script send error:", err);
+    return {
+      sent: false,
+      provider: "Gmail (Apps Script)",
+      error: err instanceof Error ? err.message : "Network error contacting Gmail webhook",
+    };
+  }
+}
+
+async function sendViaResend(
+  cfg: MailerEnvConfig,
+  recipients: string[],
+  subject: string,
+  html: string,
+  text?: string
+): Promise<SendEmailResult> {
+  try {
+    const fromAddr = cfg.senderEmail.endsWith("@gmail.com")
+      ? `${cfg.senderName} <onboarding@resend.dev>`
+      : `${cfg.senderName} <${cfg.senderEmail}>`;
+
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${cfg.resendApiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        from: fromAddr,
+        to: recipients,
+        subject,
+        html,
+        ...(text ? { text } : {}),
+      }),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      id?: string;
+      message?: string;
+    };
+    if (!res.ok) {
+      return {
+        sent: false,
+        provider: "Resend",
+        error: data.message || `Resend API error (${res.status})`,
+      };
+    }
+    return { sent: true, provider: "Resend", messageId: data.id };
+  } catch (err) {
+    return {
+      sent: false,
+      provider: "Resend",
+      error: err instanceof Error ? err.message : "Network error sending via Resend",
+    };
+  }
+}
+
+async function sendViaBrevo(
+  cfg: MailerEnvConfig,
+  recipients: string[],
+  subject: string,
+  html: string,
+  text?: string
+): Promise<SendEmailResult> {
+  try {
+    const res = await fetch("https://api.brevo.com/v3/smtp/email", {
+      method: "POST",
+      headers: {
+        "api-key": cfg.brevoApiKey,
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify({
+        sender: { name: cfg.senderName, email: cfg.senderEmail },
+        to: recipients.map((email) => ({ email })),
+        subject,
+        htmlContent: html,
+        ...(text ? { textContent: text } : {}),
+      }),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      messageId?: string;
+      message?: string;
+    };
+    if (!res.ok) {
+      return {
+        sent: false,
+        provider: "Brevo",
+        error: data.message || `Brevo API error (${res.status})`,
+      };
+    }
+    return { sent: true, provider: "Brevo", messageId: data.messageId };
+  } catch (err) {
+    return {
+      sent: false,
+      provider: "Brevo",
+      error: err instanceof Error ? err.message : "Network error sending via Brevo",
+    };
+  }
+}
+
 export async function sendEmail(params: {
   to: string | string[];
   subject: string;
   html: string;
   text?: string;
 }): Promise<SendEmailResult> {
-  const cfg = getBrevoConfig();
-  if (!cfg.apiKey) {
-    return {
-      sent: false,
-      skipped: true,
-      error: "BREVO_API_KEY is not configured yet.",
-    };
-  }
-
+  const cfg = getMailerConfig();
   const recipients = (Array.isArray(params.to) ? params.to : [params.to])
     .map((e) => e.trim())
-    .filter((e) => e.includes("@"))
-    .map((email) => ({ email }));
+    .filter((e) => e.includes("@"));
 
   if (recipients.length === 0) {
     return { sent: false, skipped: true, error: "No valid recipient email." };
   }
 
-  try {
-    const res = await fetch("https://api.brevo.com/v3/smtp/email", {
-      method: "POST",
-      headers: {
-        "api-key": cfg.apiKey,
-        "Content-Type": "application/json",
-        Accept: "application/json",
-      },
-      body: JSON.stringify({
-        sender: {
-          name: cfg.senderName,
-          email: cfg.senderEmail,
-        },
-        to: recipients,
-        subject: params.subject,
-        htmlContent: params.html,
-        ...(params.text ? { textContent: params.text } : {}),
-      }),
-    });
-
-    const data = (await res.json().catch(() => ({}))) as {
-      messageId?: string;
-      message?: string;
-      code?: string;
-    };
-
-    if (!res.ok) {
-      return {
-        sent: false,
-        error: data.message || `Brevo API error (${res.status})`,
-      };
-    }
-
-    return { sent: true, messageId: data.messageId };
-  } catch (err) {
-    console.error("Brevo sendEmail error:", err);
-    return {
-      sent: false,
-      error: err instanceof Error ? err.message : "Network error sending email",
-    };
+  if (cfg.gmailWebhookUrl) {
+    return sendViaGmailWebhook(
+      cfg,
+      recipients,
+      params.subject,
+      params.html,
+      params.text
+    );
   }
+  if (cfg.resendApiKey) {
+    return sendViaResend(
+      cfg,
+      recipients,
+      params.subject,
+      params.html,
+      params.text
+    );
+  }
+  if (cfg.brevoApiKey) {
+    return sendViaBrevo(
+      cfg,
+      recipients,
+      params.subject,
+      params.html,
+      params.text
+    );
+  }
+
+  return {
+    sent: false,
+    skipped: true,
+    error:
+      "Email sender is not configured yet. Add GMAIL_WEBHOOK_URL in Cloudflare Worker Secrets.",
+  };
 }
 
 export function generateSixDigitOtp(): string {
@@ -203,7 +373,7 @@ export async function sendOtpEmail(params: {
   code: string;
   purpose?: "PASSWORD_RESET" | "VERIFY_EMAIL";
 }): Promise<SendEmailResult> {
-  const cfg = getBrevoConfig();
+  const cfg = getMailerConfig();
   const isReset = (params.purpose || "PASSWORD_RESET") === "PASSWORD_RESET";
   const subject = isReset
     ? `${params.code} — ChurchOne Password Reset OTP`
@@ -241,9 +411,12 @@ export async function sendOtpEmail(params: {
 }
 
 export async function sendTestEmail(toEmail: string): Promise<SendEmailResult> {
-  const cfg = getBrevoConfig();
+  const cfg = getMailerConfig();
+  const status = getMailerStatus();
   const bodyHtml = `
-    <p style="margin:0 0 12px;">Success! Your <strong>Brevo Transactional Email</strong> connection is active.</p>
+    <p style="margin:0 0 12px;">Success! Your <strong>${escapeHtml(
+      status.provider
+    )}</strong> email connection is active.</p>
     <p style="margin:0 0 12px;">ChurchOne can now send:</p>
     <ul style="margin:0 0 16px;padding-left:20px;">
       <li>6-Digit Email OTP for Forgot Password &amp; account security</li>
@@ -251,15 +424,17 @@ export async function sendTestEmail(toEmail: string): Promise<SendEmailResult> {
       <li>Church welcome &amp; subscription approval emails</li>
     </ul>
     <p style="margin:0;font-size:12px;color:#94a3b8;">
-      Sender: <strong>${escapeHtml(cfg.senderName)} &lt;${escapeHtml(cfg.senderEmail)}&gt;</strong>
+      Sender: <strong>${escapeHtml(cfg.senderName)} &lt;${escapeHtml(
+        cfg.senderEmail
+      )}&gt;</strong>
     </p>
   `;
 
   return sendEmail({
     to: toEmail,
-    subject: "ChurchOne — Brevo Email & OTP Test Successful",
+    subject: "ChurchOne — Direct Gmail & OTP Test Successful",
     html: wrapBrandedEmail("Email & OTP System Connected", bodyHtml, cfg.appUrl),
-    text: "Success! Your ChurchOne Brevo Email & OTP integration is working.",
+    text: "Success! Your ChurchOne Direct Gmail & OTP integration is working.",
   });
 }
 
@@ -272,7 +447,7 @@ export async function notifySuperAdminNewChurch(params: {
 }): Promise<void> {
   const admins = await getSuperAdminEmails();
   if (admins.length === 0) return;
-  const cfg = getBrevoConfig();
+  const cfg = getMailerConfig();
   const churchUrl = `${cfg.appUrl}/c/${params.slug}`;
 
   const bodyHtml = `
@@ -301,7 +476,7 @@ export async function sendChurchWelcomeEmail(params: {
   churchName: string;
   slug: string;
 }): Promise<void> {
-  const cfg = getBrevoConfig();
+  const cfg = getMailerConfig();
   const churchUrl = `${cfg.appUrl}/c/${params.slug}`;
   const bodyHtml = `
     <p style="margin:0 0 12px;">Hi ${escapeHtml(params.fullName)},</p>
@@ -333,7 +508,7 @@ export async function notifySuperAdminUpgradePayment(params: {
 }): Promise<void> {
   const admins = await getSuperAdminEmails();
   if (admins.length === 0) return;
-  const cfg = getBrevoConfig();
+  const cfg = getMailerConfig();
 
   const bodyHtml = `
     <p style="margin:0 0 12px;">A church submitted a subscription upgrade payment awaiting your approval:</p>
@@ -364,7 +539,7 @@ export async function sendUpgradeApprovedEmail(params: {
   billingCycle: string;
   expiresAt: Date;
 }): Promise<void> {
-  const cfg = getBrevoConfig();
+  const cfg = getMailerConfig();
   const churchUrl = `${cfg.appUrl}/c/${params.slug}`;
 
   const bodyHtml = `
@@ -398,7 +573,7 @@ export async function notifySuperAdminFeatureRequest(params: {
 }): Promise<void> {
   const admins = await getSuperAdminEmails();
   if (admins.length === 0) return;
-  const cfg = getBrevoConfig();
+  const cfg = getMailerConfig();
 
   const bodyHtml = `
     <p style="margin:0 0 12px;">A church submitted a new <strong>Custom Feature / Add-On Request</strong>:</p>

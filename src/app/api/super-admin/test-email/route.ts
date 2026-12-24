@@ -27,7 +27,7 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           error:
-            "BREVO_API_KEY is not set yet. Add it in Cloudflare Dashboard → Workers → church-one → Settings → Variables and Secrets.",
+            "Email sender is not set yet. Add GMAIL_WEBHOOK_URL (and GMAIL_WEBHOOK_SECRET) in Cloudflare Dashboard → Workers → church-one → Settings → Variables and Secrets.",
           status,
         },
         { status: 400 }
@@ -38,7 +38,7 @@ export async function POST(request: Request) {
     if (!result.sent) {
       return NextResponse.json(
         {
-          error: result.error || "Brevo rejected the test email.",
+          error: result.error || "Email provider rejected the test email.",
           status,
         },
         { status: 502 }
@@ -47,9 +47,10 @@ export async function POST(request: Request) {
 
     return NextResponse.json({
       ok: true,
+      provider: result.provider,
       toEmail: targetEmail,
       messageId: result.messageId,
-      message: `Test email sent to ${targetEmail}! Check your Inbox (or Spam folder).`,
+      message: `Test email sent via ${result.provider || status.provider} to ${targetEmail}! Check your Gmail Inbox.`,
     });
   } catch (error) {
     console.error("Super admin test email error:", error);

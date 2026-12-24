@@ -59,7 +59,7 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           error:
-            "Email OTP is not active yet because BREVO_API_KEY has not been configured in Cloudflare Secrets.",
+            "Email OTP is not active yet because GMAIL_WEBHOOK_URL has not been configured in Cloudflare Secrets.",
         },
         { status: 503 }
       );
@@ -109,11 +109,11 @@ export async function POST(request: Request) {
     });
 
     if (!result.sent) {
-      console.error("Failed to dispatch OTP via Brevo:", result.error);
+      console.error("Failed to dispatch OTP email:", result.error);
       return NextResponse.json(
         {
           error:
-            "Could not deliver OTP email right now. Please check Brevo sender verification or try again.",
+            "Could not deliver OTP email right now. Please check your Direct Gmail Apps Script setup or try again.",
         },
         { status: 502 }
       );
