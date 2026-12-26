@@ -162,6 +162,10 @@ export function SuperAdminClient({
   const [profilePw, setProfilePw] = useState("");
   const [savingProfile, setSavingProfile] = useState(false);
   const [sendingTestEmail, setSendingTestEmail] = useState(false);
+  const [testSmsPhone, setTestSmsPhone] = useState(
+    initialSettings.gcashNumber || ""
+  );
+  const [sendingTestSms, setSendingTestSms] = useState(false);
   const [sendingBatchReminders, setSendingBatchReminders] = useState(false);
   const [defaultPwWarning, setDefaultPwWarning] = useState(isUsingDefaultPassword);
   const [churches, setChurches] = useState(initialChurches);
@@ -498,6 +502,27 @@ export function SuperAdminClient({
     } finally {
       setBusyId(null);
       setSendingBatchReminders(false);
+    }
+  }
+
+  async function handleSendTestSms(e: React.FormEvent) {
+    e.preventDefault();
+    setSendingTestSms(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/super-admin/test-sms", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone: testSmsPhone.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Failed to send test SMS.");
+        return;
+      }
+      showNotice(data.message || "Test SMS sent!");
+    } finally {
+      setSendingTestSms(false);
     }
   }
 
@@ -1960,7 +1985,7 @@ export function SuperAdminClient({
                 <div>
                   <h3 className="flex items-center gap-2 text-base font-bold text-white">
                     <Phone className="h-4 w-4 text-emerald-400" />
-                    Phone SMS OTP Gateway ({smsStatus.configured ? smsStatus.provider : "Optional Add-On"})
+                    Phone SMS OTP Gateway ({smsStatus.configured ? smsStatus.provider : "Android Unli-Text"})
                   </h3>
                   <p className="mt-1 text-xs text-slate-400">
                     Enables automatic 6-digit SMS verification codes when members sign up or reset passwords using their mobile number (<code className="text-slate-200">09XX-XXX-XXXX</code>).
@@ -1970,32 +1995,57 @@ export function SuperAdminClient({
                   className={`rounded-full px-3 py-1 text-[10px] font-extrabold uppercase ${
                     smsStatus.configured
                       ? "bg-emerald-500/20 text-emerald-300"
-                      : "bg-white/10 text-slate-300"
+                      : "bg-amber-400/20 text-amber-300"
                   }`}
                 >
-                  {smsStatus.configured ? `${smsStatus.provider} Connected` : "Not Connected Yet"}
+                  {smsStatus.configured ? `${smsStatus.provider} Connected` : "Needs Android SMS Credentials"}
                 </span>
               </div>
 
               {!smsStatus.configured && (
-                <div className="rounded-2xl border border-white/10 bg-[#0b0e15] p-3.5 text-xs text-slate-300 space-y-1.5">
-                  <p className="font-bold text-[#e5b454]">
-                    Plug-and-Play SMS Options (add 1 Secret in Cloudflare Workers):
+                <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs text-amber-200/90 space-y-1.5">
+                  <p className="font-bold text-amber-300">
+                    How to connect Android Unli-Text SMS Gateway (Free / Unli-Text SIM):
                   </p>
                   <p>
-                    • <strong>Option 1 — Semaphore PH (Globe/Smart/DITO):</strong> Add secret{" "}
-                    <code className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-white">SEMAPHORE_API_KEY</code> (~₱0.50/SMS, reliable Philippine delivery).
+                    1. On your spare Android phone (with Unli All-Net Text SIM + Wi-Fi), install <strong>SMS Gateway for Android</strong> from <code className="rounded bg-black/30 px-1 text-white">sms-gate.app</code>.
                   </p>
                   <p>
-                    • <strong>Option 2 — Android Unli-Text SMS Gateway (Free/Unli):</strong> Add secret{" "}
-                    <code className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-white">SMS_WEBHOOK_URL</code> (and optional{" "}
-                    <code className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-white">SMS_WEBHOOK_SECRET</code>).
+                    2. Open the app, turn ON <strong>Cloud Server</strong>, and copy the generated <strong>Username</strong> and <strong>Password</strong>.
                   </p>
-                  <p className="text-[11px] text-slate-400">
-                    Note: Members can already sign up &amp; sign in with Phone Number today; adding an SMS Gateway turns on automatic 6-digit SMS OTP verification instantly.
+                  <p>
+                    3. In Cloudflare Dashboard → <strong>Workers &amp; Pages → church-one → Settings → Variables and Secrets</strong>, add 2 Secrets:{" "}
+                    <code className="rounded bg-black/30 px-1 font-bold text-white">SMSGATE_USERNAME</code> and{" "}
+                    <code className="rounded bg-black/30 px-1 font-bold text-white">SMSGATE_PASSWORD</code>.
+                  </p>
+                  <p className="text-[11px] text-amber-100/80">
+                    (Also supports <code>SEMAPHORE_API_KEY</code> or <code>SMS_WEBHOOK_URL</code> if you ever switch to a paid cloud gateway.)
                   </p>
                 </div>
               )}
+
+              <form onSubmit={handleSendTestSms} className="flex flex-wrap items-center gap-2">
+                <input
+                  type="tel"
+                  required
+                  value={testSmsPhone}
+                  onChange={(e) => setTestSmsPhone(e.target.value)}
+                  placeholder="0936-730-1620"
+                  className="flex-1 min-w-[180px] rounded-xl border border-white/10 bg-[#0b0e15] px-3.5 py-2.5 font-mono text-xs text-white outline-none focus:border-emerald-400"
+                />
+                <button
+                  type="submit"
+                  disabled={sendingTestSms}
+                  className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-5 py-2.5 text-xs font-extrabold text-[#090b10] hover:bg-emerald-400 disabled:opacity-60"
+                >
+                  {sendingTestSms ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Send className="h-4 w-4" />
+                  )}
+                  Send Test SMS
+                </button>
+              </form>
             </div>
 
             {/* Update Super Admin Email & Name */}

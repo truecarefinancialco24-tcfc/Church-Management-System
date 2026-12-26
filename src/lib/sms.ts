@@ -1,6 +1,7 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 
 export type SmsProviderName =
+  | "Android SMS Gateway"
   | "Semaphore PH"
   | "SMS Webhook"
   | "Twilio"
@@ -115,6 +116,8 @@ export function maskEmailAddress(email: string): string {
 }
 
 export function getSmsStatus(): SmsGatewayStatus {
+  const smsGateUser = readRuntimeEnv("SMSGATE_USERNAME");
+  const smsGatePass = readRuntimeEnv("SMSGATE_PASSWORD");
   const semaphoreKey = readRuntimeEnv("SEMAPHORE_API_KEY");
   const webhookUrl = readRuntimeEnv("SMS_WEBHOOK_URL");
   const twilioSid = readRuntimeEnv("TWILIO_ACCOUNT_SID");
@@ -122,6 +125,13 @@ export function getSmsStatus(): SmsGatewayStatus {
   const twilioFrom = readRuntimeEnv("TWILIO_FROM_NUMBER");
   const senderName = readRuntimeEnv("SMS_SENDER_NAME") || "ChurchOne";
 
+  if (smsGateUser && smsGatePass) {
+    return {
+      configured: true,
+      provider: "Android SMS Gateway",
+      senderName: "Your Android SIM",
+    };
+  }
   if (semaphoreKey) {
     return { configured: true, provider: "Semaphore PH", senderName };
   }
@@ -134,22 +144,71 @@ export function getSmsStatus(): SmsGatewayStatus {
   return { configured: false, provider: "Not Configured", senderName };
 }
 
-export async function sendOtpSms(params: {
+export async function sendSmsMessage(params: {
   toPhone: string;
-  code: string;
-  purpose?: "SIGNUP_PHONE" | "PASSWORD_RESET";
+  message: string;
+  code?: string;
+  purpose?: string;
 }): Promise<SendSmsResult> {
   const normalized = normalizePhoneNumber(params.toPhone);
   if (!normalized) {
     return { sent: false, error: "Invalid mobile number format." };
   }
 
-  const isReset = params.purpose === "PASSWORD_RESET";
-  const message = isReset
-    ? `ChurchOne: Your password reset OTP is ${params.code}. Valid for 10 minutes. Do not share this code.`
-    : `ChurchOne: Your account verification code is ${params.code}. Valid for 10 minutes. Do not share this code.`;
+  // 1. Android SMS Gateway (sms-gate.app — Free/Unli-Text SIM on spare Android phone)
+  const smsGateUser = readRuntimeEnv("SMSGATE_USERNAME");
+  const smsGatePass = readRuntimeEnv("SMSGATE_PASSWORD");
+  if (smsGateUser && smsGatePass) {
+    try {
+      const apiUrl =
+        readRuntimeEnv("SMSGATE_API_URL") ||
+        "https://api.sms-gate.app/3rdparty/v1/messages";
+      const simNumberRaw = readRuntimeEnv("SMSGATE_SIM_NUMBER");
+      const simNumber = simNumberRaw ? Number(simNumberRaw) : undefined;
+      const auth = btoa(`${smsGateUser}:${smsGatePass}`);
 
-  // 1. Semaphore PH (Best for Philippine Globe/Smart/TM/TNT/DITO numbers)
+      const payload: Record<string, unknown> = {
+        textMessage: { text: params.message },
+        phoneNumbers: [normalized],
+      };
+      if (simNumber && !Number.isNaN(simNumber)) {
+        payload.simNumber = simNumber;
+      }
+
+      const res = await fetch(apiUrl, {
+        method: "POST",
+        headers: {
+          Authorization: `Basic ${auth}`,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify(payload),
+      });
+
+      if (!res.ok) {
+        const errText = await res.text().catch(() => "");
+        return {
+          sent: false,
+          provider: "Android SMS Gateway",
+          error:
+            errText ||
+            `Android SMS Gateway error (HTTP ${res.status}). Check SMSGATE_USERNAME & SMSGATE_PASSWORD and ensure Cloud Server is ON in the app.`,
+        };
+      }
+      return { sent: true, provider: "Android SMS Gateway" };
+    } catch (err) {
+      return {
+        sent: false,
+        provider: "Android SMS Gateway",
+        error:
+          err instanceof Error
+            ? err.message
+            : "Network error contacting Android SMS Gateway",
+      };
+    }
+  }
+
+  // 2. Semaphore PH (Official Philippine SMS Gateway)
   const semaphoreKey = readRuntimeEnv("SEMAPHORE_API_KEY");
   if (semaphoreKey) {
     try {
@@ -160,7 +219,7 @@ export async function sendOtpSms(params: {
       const body = new URLSearchParams({
         apikey: semaphoreKey,
         number: phLocal,
-        message,
+        message: params.message,
         ...(senderName ? { sendername: senderName } : {}),
       });
       const res = await fetch("https://api.semaphore.co/api/v4/otp", {
@@ -181,12 +240,15 @@ export async function sendOtpSms(params: {
       return {
         sent: false,
         provider: "Semaphore PH",
-        error: err instanceof Error ? err.message : "Network error contacting Semaphore SMS",
+        error:
+          err instanceof Error
+            ? err.message
+            : "Network error contacting Semaphore SMS",
       };
     }
   }
 
-  // 2. Custom SMS Webhook (e.g., Android Unli-Text SMS Gateway / n8n / Make)
+  // 3. Custom SMS Webhook
   const webhookUrl = readRuntimeEnv("SMS_WEBHOOK_URL");
   if (webhookUrl) {
     try {
@@ -202,7 +264,7 @@ export async function sendOtpSms(params: {
           to: normalized,
           phone: normalized,
           code: params.code,
-          message,
+          message: params.message,
           purpose: params.purpose || "SIGNUP_PHONE",
         }),
       });
@@ -218,12 +280,15 @@ export async function sendOtpSms(params: {
       return {
         sent: false,
         provider: "SMS Webhook",
-        error: err instanceof Error ? err.message : "Network error contacting SMS Webhook",
+        error:
+          err instanceof Error
+            ? err.message
+            : "Network error contacting SMS Webhook",
       };
     }
   }
 
-  // 3. Twilio SMS
+  // 4. Twilio SMS
   const twilioSid = readRuntimeEnv("TWILIO_ACCOUNT_SID");
   const twilioToken = readRuntimeEnv("TWILIO_AUTH_TOKEN");
   const twilioFrom = readRuntimeEnv("TWILIO_FROM_NUMBER");
@@ -233,7 +298,7 @@ export async function sendOtpSms(params: {
       const form = new URLSearchParams({
         To: normalized,
         From: twilioFrom,
-        Body: message,
+        Body: params.message,
       });
       const res = await fetch(
         `https://api.twilio.com/2010-04-01/Accounts/${twilioSid}/Messages.json`,
@@ -258,7 +323,8 @@ export async function sendOtpSms(params: {
       return {
         sent: false,
         provider: "Twilio",
-        error: err instanceof Error ? err.message : "Network error contacting Twilio",
+        error:
+          err instanceof Error ? err.message : "Network error contacting Twilio",
       };
     }
   }
@@ -268,6 +334,33 @@ export async function sendOtpSms(params: {
     skipped: true,
     provider: "Not Configured",
     error:
-      "SMS OTP Gateway is not connected yet. Configure SEMAPHORE_API_KEY or SMS_WEBHOOK_URL in Cloudflare Worker Secrets.",
+      "SMS OTP Gateway is not connected yet. Add SMSGATE_USERNAME & SMSGATE_PASSWORD in Cloudflare Worker Secrets.",
   };
+}
+
+export async function sendOtpSms(params: {
+  toPhone: string;
+  code: string;
+  purpose?: "SIGNUP_PHONE" | "PASSWORD_RESET";
+}): Promise<SendSmsResult> {
+  const isReset = params.purpose === "PASSWORD_RESET";
+  const message = isReset
+    ? `ChurchOne: Your password reset OTP is ${params.code}. Valid for 10 minutes. Do not share this code.`
+    : `ChurchOne: Your account verification code is ${params.code}. Valid for 10 minutes. Do not share this code.`;
+
+  return sendSmsMessage({
+    toPhone: params.toPhone,
+    message,
+    code: params.code,
+    purpose: params.purpose || "SIGNUP_PHONE",
+  });
+}
+
+export async function sendTestSms(toPhone: string): Promise<SendSmsResult> {
+  return sendSmsMessage({
+    toPhone,
+    message:
+      "ChurchOne Test SMS: Success! Your Android Unli-Text SMS Gateway is connected and ready to send 6-digit OTP verification codes.",
+    purpose: "TEST",
+  });
 }
