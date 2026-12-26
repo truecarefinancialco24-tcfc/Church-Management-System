@@ -64,6 +64,49 @@ export default async function HomePage() {
       <Navbar user={user} />
 
       <main className="flex-1">
+        {/* My Churches Quick Switcher (Shown right at top when signed in — even for unlisted churches!) */}
+        {myMemberships.length > 0 && (
+          <section className="mx-auto max-w-6xl px-4 pt-6 sm:px-6">
+            <div className="rounded-2xl border border-[#e5b454]/45 bg-gradient-to-r from-[#241c0d] via-[#141821] to-[#141821] p-5 shadow-lg">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-xs font-extrabold uppercase tracking-widest text-[#e5b454]">
+                  My Church Account
+                </h2>
+                <span className="text-xs text-slate-300">
+                  Signed in as <strong className="text-white">{user?.fullName}</strong>
+                </span>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {myMemberships.map((m) => (
+                  <Link
+                    key={m.id}
+                    href={`/c/${m.church.slug}`}
+                    className="group flex items-center justify-between rounded-xl border border-[#e5b454]/30 bg-[#0d1017] p-3.5 transition hover:border-[#e5b454]"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <ChurchEmblem color={m.church.primaryColor} size={36} />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1">
+                          <p className="truncate text-sm font-bold text-white">
+                            {m.church.name}
+                          </p>
+                          {m.church.isVerified && (
+                            <BadgeCheck className="h-4 w-4 shrink-0 text-[#e5b454]" />
+                          )}
+                        </div>
+                        <p className="text-xs text-slate-400">
+                          Tap to open • <span className="font-semibold text-[#e5b454]">{m.role}</span>
+                        </p>
+                      </div>
+                    </div>
+                    <ArrowRight className="h-4 w-4 shrink-0 text-[#e5b454] transition group-hover:translate-x-0.5" />
+                  </Link>
+                ))}
+              </div>
+            </div>
+          </section>
+        )}
+
         {/* Dark Luxury Hero */}
         <section className="relative overflow-hidden border-b border-white/10 bg-[radial-gradient(ellipse_at_top,_rgba(229,180,84,0.16),_transparent_60%)]">
           <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-20">
@@ -157,49 +200,6 @@ export default async function HomePage() {
             </div>
           </div>
         </section>
-
-        {/* My Churches Quick Switcher */}
-        {myMemberships.length > 0 && (
-          <section className="mx-auto max-w-6xl px-4 pt-10 sm:px-6">
-            <div className="rounded-2xl border border-[#e5b454]/25 bg-[#141821] p-5">
-              <div className="mb-3 flex items-center justify-between">
-                <h2 className="text-xs font-bold uppercase tracking-widest text-[#e5b454]">
-                  My Churches
-                </h2>
-                <span className="text-xs text-slate-400">
-                  Signed in as {user?.fullName}
-                </span>
-              </div>
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {myMemberships.map((m) => (
-                  <Link
-                    key={m.id}
-                    href={`/c/${m.church.slug}`}
-                    className="group flex items-center justify-between rounded-xl border border-white/10 bg-[#0d1017] p-3.5 transition hover:border-[#e5b454]/50"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <ChurchEmblem color={m.church.primaryColor} size={36} />
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1">
-                          <p className="truncate text-sm font-bold text-white">
-                            {m.church.name}
-                          </p>
-                          {m.church.isVerified && (
-                            <BadgeCheck className="h-4 w-4 shrink-0 text-[#e5b454]" />
-                          )}
-                        </div>
-                        <p className="text-xs text-slate-400">
-                          Role: <span className="font-semibold text-[#e5b454]">{m.role}</span>
-                        </p>
-                      </div>
-                    </div>
-                    <ArrowRight className="h-4 w-4 shrink-0 text-slate-500 transition group-hover:translate-x-0.5 group-hover:text-[#e5b454]" />
-                  </Link>
-                ))}
-              </div>
-            </div>
-          </section>
-        )}
 
         {/* Active Churches Directory */}
         <section id="directory" className="mx-auto max-w-6xl px-4 py-12 sm:px-6">

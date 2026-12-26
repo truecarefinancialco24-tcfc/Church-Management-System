@@ -1,19 +1,21 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
   ExternalLink,
-  Heart,
   ImagePlus,
   Loader2,
   MessageCircle,
   Pin,
   Radio,
+  RefreshCw,
   Send,
+  Share2,
   ShieldAlert,
   ShieldCheck,
+  ThumbsUp,
   Trash2,
   X,
   XCircle,
@@ -22,6 +24,12 @@ import { formatDateTime } from "@/lib/format";
 import { moderatePostText } from "@/lib/content-moderation";
 import { scanImageForSafety } from "@/lib/image-safety";
 import { compressImageFile } from "@/lib/image-compress";
+import {
+  REACTION_META,
+  REACTION_TYPES,
+  type ReactionType,
+} from "@/lib/post-utils";
+import { PhotoLightbox } from "./PhotoLightbox";
 import { AppScreen, ChurchPostItem, ChurchSermonItem } from "./types";
 
 interface ChurchFeedSectionProps {
@@ -40,6 +48,7 @@ interface ChurchFeedSectionProps {
   onPostsChange: (next: ChurchPostItem[]) => void;
   onLiveSermonCreated: (sermon: ChurchSermonItem) => void;
   onNavigate: (screen: AppScreen) => void;
+  onViewMemberProfile?: (userId: string) => void;
 }
 
 const POST_TYPES = [
@@ -48,6 +57,8 @@ const POST_TYPES = [
   { id: "PRAYER", label: "Prayer" },
   { id: "VERSE", label: "Bible Verse" },
 ] as const;
+
+const MAX_PHOTOS_PER_POST = 4;
 
 function getEmbedUrl(url: string | null): string | null {
   if (!url) return null;
@@ -102,22 +113,41 @@ export function ChurchFeedSection({
   onPostsChange,
   onLiveSermonCreated,
   onNavigate,
+  onViewMemberProfile,
 }: ChurchFeedSectionProps) {
-  // Post composer state
+  // Post composer state (supports multiple photos!)
   const [content, setContent] = useState("");
   const [postType, setPostType] = useState<
     "GENERAL" | "TESTIMONY" | "PRAYER" | "VERSE"
   >("GENERAL");
-  const [photoUrl, setPhotoUrl] = useState<string | null>(null);
+  const [photoUrls, setPhotoUrls] = useState<string[]>([]);
   const [photoFlagged, setPhotoFlagged] = useState(false);
   const [scanningPhoto, setScanningPhoto] = useState(false);
   const [posting, setPosting] = useState(false);
   const [composerError, setComposerError] = useState<string | null>(null);
   const [composerNotice, setComposerNotice] = useState<string | null>(null);
 
+  // Live feed sync state
+  const [refreshingFeed, setRefreshingFeed] = useState(false);
+
+  // Reactions picker & Share toast state
+  const [reactionPickerPostId, setReactionPickerPostId] = useState<
+    string | null
+  >(null);
+  const [shareToastPostId, setShareToastPostId] = useState<string | null>(null);
+
+  // Full-screen photo lightbox state
+  const [lightbox, setLightbox] = useState<{
+    images: string[];
+    index: number;
+    caption?: string;
+  } | null>(null);
+
   // Comments state
   const [openCommentsId, setOpenCommentsId] = useState<string | null>(null);
-  const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
+  const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>(
+    {}
+  );
   const [commentError, setCommentError] = useState<Record<string, string>>({});
   const [sendingCommentId, setSendingCommentId] = useState<string | null>(null);
 
@@ -133,6 +163,49 @@ export function ChurchFeedSection({
   const [startingLive, setStartingLive] = useState(false);
   const [liveError, setLiveError] = useState<string | null>(null);
 
+  const fetchLatestPosts = useCallback(
+    async (silent = true) => {
+      if (!silent) setRefreshingFeed(true);
+      try {
+        const res = await fetch(`/api/churches/${churchSlug}/posts`, {
+          cache: "no-store",
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data.posts)) {
+            onPostsChange(data.posts);
+          }
+        }
+      } catch {
+        // ignore transient offline poll
+      } finally {
+        if (!silent) setRefreshingFeed(false);
+      }
+    },
+    [churchSlug, onPostsChange]
+  );
+
+  // Live auto-refresh every 10 seconds + on window focus so posts from other phones appear immediately!
+  useEffect(() => {
+    const interval = setInterval(() => {
+      if (document.visibilityState === "visible") {
+        fetchLatestPosts(true);
+      }
+    }, 10000);
+
+    const onVisible = () => {
+      if (document.visibilityState === "visible") {
+        fetchLatestPosts(true);
+      }
+    };
+    document.addEventListener("visibilitychange", onVisible);
+
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [fetchLatestPosts]);
+
   const pendingReviewPosts = posts.filter((p) => p.status === "PENDING_REVIEW");
   const publishedPosts = posts.filter((p) => p.status === "PUBLISHED");
   const myPendingPosts = !canModerate
@@ -141,38 +214,82 @@ export function ChurchFeedSection({
 
   const liveEmbedUrl = liveSermon ? getEmbedUrl(liveSermon.videoUrl) : null;
 
-  async function handleSelectPhoto(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  async function handleSelectPhotos(e: React.ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+
+    const remainingSlots = MAX_PHOTOS_PER_POST - photoUrls.length;
+    if (remainingSlots <= 0) {
+      setComposerError(
+        `Maximum of ${MAX_PHOTOS_PER_POST} photos per post reached.`
+      );
+      e.target.value = "";
+      return;
+    }
+
+    const batch = files.slice(0, remainingSlots);
     setComposerError(null);
     setComposerNotice(null);
     setScanningPhoto(true);
+
     try {
-      // 1. Run automated client-side NSFW / Skin-exposure & filename safety check
-      const safety = await scanImageForSafety(file);
-      if (!safety.safe) {
-        setPhotoUrl(null);
-        setPhotoFlagged(false);
-        setComposerError(
-          safety.reason ||
-            "This photo was blocked by our Church Safety Filter."
-        );
-        e.target.value = "";
-        return;
+      const safeCompressed: string[] = [];
+      let anyBorderline = photoFlagged;
+      let blockedCount = 0;
+      let blockedReason = "";
+
+      for (const file of batch) {
+        // 1. Automatic Anti-Nude / Immodest Image Safety Scanner on EVERY photo
+        const safety = await scanImageForSafety(file);
+        if (!safety.safe) {
+          blockedCount++;
+          blockedReason =
+            safety.reason ||
+            "Nude or immodest photo automatically blocked by Church Safety Filter.";
+          continue;
+        }
+        if (safety.flagged) {
+          anyBorderline = true;
+        }
+
+        // 2. Compress cleanly so up to 4 photos stay fast and light on mobile data
+        const compressed = await compressImageFile(file, {
+          maxWidth: 800,
+          maxHeight: 800,
+          quality: 0.72,
+        });
+        safeCompressed.push(compressed);
       }
 
-      // 2. Compress cleanly for fast mobile loading
-      const compressed = await compressImageFile(file, {
-        maxWidth: 960,
-        maxHeight: 960,
-        quality: 0.78,
-      });
-      setPhotoUrl(compressed);
-      setPhotoFlagged(safety.flagged);
+      if (blockedCount > 0) {
+        setComposerError(
+          `${blockedCount} photo${
+            blockedCount === 1 ? " was" : "s were"
+          } automatically restricted by our Anti-Nude Church Safety Filter. Please upload wholesome church photos only.`
+        );
+        // Log automatic safety restriction on server
+        fetch(`/api/churches/${churchSlug}/posts`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            blockedMediaReason: blockedReason,
+          }),
+        }).catch(() => {});
+      }
+
+      if (safeCompressed.length > 0) {
+        setPhotoUrls((prev) =>
+          [...prev, ...safeCompressed].slice(0, MAX_PHOTOS_PER_POST)
+        );
+        setPhotoFlagged(anyBorderline);
+      }
     } catch {
-      setComposerError("Could not process photo. Please choose a JPG or PNG image.");
+      setComposerError(
+        "Could not process one or more photos. Please choose JPG or PNG images."
+      );
     } finally {
       setScanningPhoto(false);
+      e.target.value = "";
     }
   }
 
@@ -182,19 +299,21 @@ export function ChurchFeedSection({
     setComposerNotice(null);
 
     const trimmed = content.trim();
-    if (!trimmed) {
-      setComposerError("Please write a message to post.");
+    if (!trimmed && photoUrls.length === 0) {
+      setComposerError("Please write a message or attach at least one photo.");
       return;
     }
 
     // Immediate client-side moderation feedback (also enforced strictly server-side!)
-    const mod = moderatePostText(trimmed);
-    if (!mod.allowed) {
-      setComposerError(
-        mod.reason ||
-          "Your post contains restricted words and cannot be published on this church wall."
-      );
-      return;
+    if (trimmed) {
+      const mod = moderatePostText(trimmed);
+      if (!mod.allowed) {
+        setComposerError(
+          mod.reason ||
+            "Your post contains restricted words and cannot be published on this church wall."
+        );
+        return;
+      }
     }
 
     setPosting(true);
@@ -205,7 +324,7 @@ export function ChurchFeedSection({
         body: JSON.stringify({
           content: trimmed,
           postType,
-          imageUrl: photoUrl,
+          imageUrls: photoUrls,
           imageFlagged: photoFlagged,
         }),
       });
@@ -215,15 +334,15 @@ export function ChurchFeedSection({
       } else if (data.post) {
         onPostsChange([data.post, ...posts]);
         setContent("");
-        setPhotoUrl(null);
+        setPhotoUrls([]);
         setPhotoFlagged(false);
         setPostType("GENERAL");
         if (data.pendingReview) {
           setComposerNotice(
-            "Your photo post was submitted for Pastor Safety Review and will appear on the public wall once approved!"
+            "A borderline photo was flagged for Pastor Safety Review and will appear once approved."
           );
         } else {
-          setComposerNotice("Posted to your church wall!");
+          setComposerNotice("Posted live to your church wall!");
           setTimeout(() => setComposerNotice(null), 3000);
         }
       }
@@ -232,21 +351,63 @@ export function ChurchFeedSection({
     }
   }
 
-  async function handleToggleLike(postId: string) {
+  async function handleReact(postId: string, reaction: ReactionType) {
     if (!isMember) return;
+    setReactionPickerPostId(null);
+
     const res = await fetch(
       `/api/churches/${churchSlug}/posts/${postId}/like`,
-      { method: "POST" }
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reaction }),
+      }
     );
     if (res.ok) {
       const data = await res.json();
       onPostsChange(
         posts.map((p) =>
           p.id === postId
-            ? { ...p, hasLiked: data.hasLiked, likeCount: data.likeCount }
+            ? {
+                ...p,
+                hasLiked: data.hasLiked,
+                myReaction: data.myReaction,
+                likeCount: data.likeCount,
+                reactions: data.reactions,
+              }
             : p
         )
       );
+    }
+  }
+
+  async function handleSharePost(post: ChurchPostItem) {
+    const shareUrl = `${window.location.origin}/c/${churchSlug}#post-${post.id}`;
+    const snippet = post.content
+      ? `${post.authorName} on ${churchName}:\n"${post.content.slice(0, 180)}${
+          post.content.length > 180 ? "..." : ""
+        }"`
+      : `${post.authorName} shared photos on ${churchName}`;
+
+    try {
+      if (typeof navigator !== "undefined" && navigator.share) {
+        await navigator.share({
+          title: `${churchName} — ChurchOne`,
+          text: snippet,
+          url: shareUrl,
+        });
+        return;
+      }
+    } catch {
+      // User cancelled native share or unsupported; fall through to copy
+    }
+
+    try {
+      await navigator.clipboard.writeText(`${snippet}\n${shareUrl}`);
+      setShareToastPostId(post.id);
+      setTimeout(() => setShareToastPostId(null), 2500);
+    } catch {
+      // ignore clipboard errors
     }
   }
 
@@ -454,7 +615,7 @@ export function ChurchFeedSection({
       )}
 
       {/* ================================================================= */}
-      {/* FACEBOOK-STYLE POST COMPOSER (WITH BAD-WORD & NSFW PHOTO FILTER)  */}
+      {/* FACEBOOK-STYLE POST COMPOSER (MULTI-PHOTO + ANTI-NUDE SHIELD)     */}
       {/* ================================================================= */}
       {isMember && (
         <form
@@ -483,7 +644,7 @@ export function ChurchFeedSection({
                 setContent(e.target.value);
                 if (composerError) setComposerError(null);
               }}
-              placeholder={`Share a testimony, Bible verse, or blessing with ${churchName}...`}
+              placeholder={`Share a testimony, Bible verse, or photos with ${churchName}...`}
               className="w-full resize-none rounded-2xl border border-white/10 bg-[#0b0e15] px-3.5 py-2.5 text-xs text-white placeholder:text-slate-500 outline-none focus:border-[#e5b454]"
             />
           </div>
@@ -506,29 +667,52 @@ export function ChurchFeedSection({
             ))}
           </div>
 
-          {/* Photo Preview */}
-          {photoUrl && (
-            <div className="relative overflow-hidden rounded-2xl border border-white/15 bg-black">
-              <img
-                src={photoUrl}
-                alt="Post attachment"
-                className="max-h-64 w-full object-contain"
-              />
-              <button
-                type="button"
-                onClick={() => {
-                  setPhotoUrl(null);
-                  setPhotoFlagged(false);
-                }}
-                className="absolute right-2 top-2 rounded-full bg-black/75 p-1.5 text-white hover:bg-rose-500"
+          {/* Multi-Photo Preview Grid */}
+          {photoUrls.length > 0 && (
+            <div className="space-y-2">
+              <div
+                className={`grid gap-1.5 ${
+                  photoUrls.length === 1 ? "grid-cols-1" : "grid-cols-2"
+                }`}
               >
-                <X className="h-3.5 w-3.5" />
-              </button>
-              {!canModerate && (
-                <p className="bg-amber-500/20 px-3 py-1.5 text-[10px] font-semibold text-amber-200">
-                  Photo Safety Active: Member photos are checked by your Pastor before appearing publicly.
-                </p>
-              )}
+                {photoUrls.map((src, idx) => (
+                  <div
+                    key={idx}
+                    className="relative overflow-hidden rounded-2xl border border-white/15 bg-black"
+                  >
+                    <img
+                      src={src}
+                      alt={`Attachment ${idx + 1}`}
+                      className={`w-full object-cover ${
+                        photoUrls.length === 1 ? "max-h-64 object-contain" : "h-36"
+                      }`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = photoUrls.filter((_, i) => i !== idx);
+                        setPhotoUrls(next);
+                        if (next.length === 0) setPhotoFlagged(false);
+                      }}
+                      className="absolute right-2 top-2 rounded-full bg-black/80 p-1.5 text-white hover:bg-rose-500"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+              <p className="flex items-center justify-between text-[10px] text-emerald-300">
+                <span className="inline-flex items-center gap-1">
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  {photoUrls.length}/{MAX_PHOTOS_PER_POST} photo
+                  {photoUrls.length === 1 ? "" : "s"} passed Anti-Nude Safety Scan
+                </span>
+                {photoFlagged && (
+                  <span className="text-amber-300">
+                    Borderline photo will be reviewed by Pastor
+                  </span>
+                )}
+              </p>
             </div>
           )}
 
@@ -546,20 +730,30 @@ export function ChurchFeedSection({
             </div>
           )}
 
-          {/* Action Bar: Photo | Go Live | Safety Badge | Post */}
+          {/* Action Bar: Multi-Photos | Go Live | Safety Badge | Post */}
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2.5">
             <div className="flex items-center gap-2">
-              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/10 bg-[#0b0e15] px-3 py-1.5 text-[11px] font-bold text-slate-200 hover:border-[#e5b454]/50">
+              <label
+                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/10 bg-[#0b0e15] px-3 py-1.5 text-[11px] font-bold text-slate-200 hover:border-[#e5b454]/50 ${
+                  photoUrls.length >= MAX_PHOTOS_PER_POST ? "opacity-50" : ""
+                }`}
+              >
                 {scanningPhoto ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin text-[#e5b454]" />
                 ) : (
                   <ImagePlus className="h-3.5 w-3.5 text-emerald-400" />
                 )}
-                {scanningPhoto ? "Scanning..." : "Photo"}
+                {scanningPhoto
+                  ? "Scanning..."
+                  : photoUrls.length > 0
+                    ? `Photos (${photoUrls.length}/${MAX_PHOTOS_PER_POST})`
+                    : "Photos (up to 4)"}
                 <input
                   type="file"
                   accept="image/*"
-                  onChange={handleSelectPhoto}
+                  multiple
+                  disabled={photoUrls.length >= MAX_PHOTOS_PER_POST || scanningPhoto}
+                  onChange={handleSelectPhotos}
                   className="hidden"
                 />
               </label>
@@ -579,14 +773,18 @@ export function ChurchFeedSection({
             <div className="flex items-center gap-2">
               <span
                 className="hidden items-center gap-1 text-[10px] text-slate-500 sm:inline-flex"
-                title="Automatic profanity, explicit text & photo safety moderation is active"
+                title="Automatic profanity & anti-nude photo protection is active"
               >
                 <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" />
-                Safe Wall
+                Anti-Nude Shield
               </span>
               <button
                 type="submit"
-                disabled={posting || scanningPhoto || !content.trim()}
+                disabled={
+                  posting ||
+                  scanningPhoto ||
+                  (!content.trim() && photoUrls.length === 0)
+                }
                 className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#f0c76e] to-[#d49a35] px-4 py-1.5 text-xs font-extrabold text-[#090b10] disabled:opacity-50"
               >
                 {posting ? (
@@ -602,7 +800,7 @@ export function ChurchFeedSection({
       )}
 
       {/* ================================================================= */}
-      {/* PASTOR MODERATION QUEUE (PENDING MEMBER PHOTOS)                   */}
+      {/* PASTOR MODERATION QUEUE (BORDERLINE FLAGGED PHOTOS)               */}
       {/* ================================================================= */}
       {canModerate && pendingReviewPosts.length > 0 && (
         <div className="rounded-3xl border border-amber-400/40 bg-[#1c160b] p-4 space-y-3">
@@ -617,54 +815,80 @@ export function ChurchFeedSection({
           </div>
 
           <div className="space-y-3">
-            {pendingReviewPosts.map((p) => (
-              <div
-                key={p.id}
-                className="rounded-2xl border border-white/10 bg-[#0b0e15] p-3.5 space-y-2.5"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-xs font-bold text-white">
-                    {p.authorName}{" "}
-                    <span className="font-normal text-slate-400">
-                      • {formatDateTime(p.createdAt)}
-                    </span>
-                  </p>
-                  {p.flagReason && (
-                    <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-[9px] font-bold text-amber-300">
-                      Needs Review
-                    </span>
+            {pendingReviewPosts.map((p) => {
+              const pImgs =
+                p.imageUrls && p.imageUrls.length > 0
+                  ? p.imageUrls
+                  : p.imageUrl
+                    ? [p.imageUrl]
+                    : [];
+              return (
+                <div
+                  key={p.id}
+                  className="rounded-2xl border border-white/10 bg-[#0b0e15] p-3.5 space-y-2.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-bold text-white">
+                      {p.authorName}{" "}
+                      <span className="font-normal text-slate-400">
+                        • {formatDateTime(p.createdAt)}
+                      </span>
+                    </p>
+                    {p.flagReason && (
+                      <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-[9px] font-bold text-amber-300">
+                        Needs Review
+                      </span>
+                    )}
+                  </div>
+                  {p.content && (
+                    <p className="whitespace-pre-line text-xs text-slate-200">
+                      {p.content}
+                    </p>
                   )}
+                  {pImgs.length > 0 && (
+                    <div
+                      className={`grid gap-1.5 ${
+                        pImgs.length === 1 ? "grid-cols-1" : "grid-cols-2"
+                      }`}
+                    >
+                      {pImgs.map((src, i) => (
+                        <img
+                          key={i}
+                          src={src}
+                          alt="Pending review"
+                          onClick={() =>
+                            setLightbox({
+                              images: pImgs,
+                              index: i,
+                              caption: `${p.authorName}'s photo`,
+                            })
+                          }
+                          className="max-h-56 w-full cursor-pointer rounded-xl border border-white/10 bg-black object-contain"
+                        />
+                      ))}
+                    </div>
+                  )}
+                  <div className="flex items-center gap-2">
+                    <button
+                      disabled={busyPostId === p.id}
+                      onClick={() => handleModeratePost(p.id, "APPROVE")}
+                      className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-500 py-2 text-xs font-extrabold text-[#090b10] hover:bg-emerald-400 disabled:opacity-50"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      Approve &amp; Publish
+                    </button>
+                    <button
+                      disabled={busyPostId === p.id}
+                      onClick={() => handleModeratePost(p.id, "REJECT")}
+                      className="inline-flex items-center justify-center gap-1 rounded-xl border border-rose-500/40 px-3.5 py-2 text-xs font-bold text-rose-400 hover:bg-rose-500/10 disabled:opacity-50"
+                    >
+                      <XCircle className="h-3.5 w-3.5" />
+                      Reject
+                    </button>
+                  </div>
                 </div>
-                <p className="whitespace-pre-line text-xs text-slate-200">
-                  {p.content}
-                </p>
-                {p.imageUrl && (
-                  <img
-                    src={p.imageUrl}
-                    alt="Pending review"
-                    className="max-h-56 w-full rounded-xl border border-white/10 bg-black object-contain"
-                  />
-                )}
-                <div className="flex items-center gap-2">
-                  <button
-                    disabled={busyPostId === p.id}
-                    onClick={() => handleModeratePost(p.id, "APPROVE")}
-                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-500 py-2 text-xs font-extrabold text-[#090b10] hover:bg-emerald-400 disabled:opacity-50"
-                  >
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                    Approve &amp; Publish
-                  </button>
-                  <button
-                    disabled={busyPostId === p.id}
-                    onClick={() => handleModeratePost(p.id, "REJECT")}
-                    className="inline-flex items-center justify-center gap-1 rounded-xl border border-rose-500/40 px-3.5 py-2 text-xs font-bold text-rose-400 hover:bg-rose-500/10 disabled:opacity-50"
-                  >
-                    <XCircle className="h-3.5 w-3.5" />
-                    Reject
-                  </button>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
@@ -672,7 +896,8 @@ export function ChurchFeedSection({
       {/* Member's own pending photo notice */}
       {myPendingPosts.length > 0 && (
         <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
-          You have <strong>{myPendingPosts.length}</strong> photo post waiting for Pastor safety review.
+          You have <strong>{myPendingPosts.length}</strong> photo post waiting
+          for Pastor safety review.
         </div>
       )}
 
@@ -680,38 +905,74 @@ export function ChurchFeedSection({
       {/* CHURCH COMMUNITY WALL (PUBLISHED FACEBOOK-STYLE POSTS)            */}
       {/* ================================================================= */}
       <div className="space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <h3 className="text-sm font-extrabold text-white">
             Church Community Wall
           </h3>
-          <span className="flex items-center gap-1 text-[10px] font-semibold text-emerald-400">
-            <ShieldCheck className="h-3.5 w-3.5" />
-            Protected &amp; Moderated
-          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => fetchLatestPosts(false)}
+              disabled={refreshingFeed}
+              className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-[#141821] px-2.5 py-1 text-[10px] font-bold text-slate-300 hover:border-[#e5b454]/50 hover:text-[#e5b454]"
+              title="Refresh church feed"
+            >
+              <RefreshCw
+                className={`h-3 w-3 ${refreshingFeed ? "animate-spin text-[#e5b454]" : ""}`}
+              />
+              Refresh
+            </button>
+            <span className="hidden items-center gap-1 text-[10px] font-semibold text-emerald-400 sm:inline-flex">
+              <ShieldCheck className="h-3.5 w-3.5" />
+              Live &amp; Protected
+            </span>
+          </div>
         </div>
 
         {publishedPosts.length === 0 ? (
           <div className="rounded-3xl border border-dashed border-white/15 bg-[#141821] p-6 text-center text-xs text-slate-400">
-            No posts on the church wall yet. Be the first to share a praise report, Bible verse, or encouragement above!
+            No posts on the church wall yet. Be the first to share a praise
+            report, Bible verse, or church photos above!
           </div>
         ) : (
           publishedPosts.map((post) => {
             const isOwnerOrMod = canModerate || post.authorId === currentUserId;
             const commentsOpen = openCommentsId === post.id;
+            const pickerOpen = reactionPickerPostId === post.id;
+            const postImages =
+              post.imageUrls && post.imageUrls.length > 0
+                ? post.imageUrls
+                : post.imageUrl
+                  ? [post.imageUrl]
+                  : [];
+
+            // Active reaction emojis sorted by count
+            const activeReactions = REACTION_TYPES.filter(
+              (r) => (post.reactions?.[r] || 0) > 0
+            ).sort((a, b) => (post.reactions?.[b] || 0) - (post.reactions?.[a] || 0));
+
+            const myRxMeta = post.myReaction
+              ? REACTION_META[post.myReaction]
+              : null;
 
             return (
               <article
+                id={`post-${post.id}`}
                 key={post.id}
-                className="overflow-hidden rounded-3xl border border-white/10 bg-[#141821]"
+                className="overflow-visible rounded-3xl border border-white/10 bg-[#141821]"
               >
-                {/* Post Header */}
+                {/* Post Header (Clicking author opens their Member Profile!) */}
                 <div className="flex items-start justify-between gap-2 p-4 pb-2.5">
-                  <div className="flex items-center gap-3 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => onViewMemberProfile?.(post.authorId)}
+                    className="flex items-center gap-3 min-w-0 text-left group"
+                  >
                     {post.authorAvatarUrl ? (
                       <img
                         src={post.authorAvatarUrl}
                         alt={post.authorName}
-                        className="h-10 w-10 shrink-0 rounded-full border border-white/15 object-cover"
+                        className="h-10 w-10 shrink-0 rounded-full border border-white/15 object-cover transition group-hover:border-[#e5b454]"
                       />
                     ) : (
                       <div
@@ -723,7 +984,7 @@ export function ChurchFeedSection({
                     )}
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <p className="truncate text-sm font-extrabold text-white">
+                        <p className="truncate text-sm font-extrabold text-white group-hover:text-[#e5b454]">
                           {post.authorName}
                         </p>
                         {post.authorTitle && (
@@ -739,16 +1000,20 @@ export function ChurchFeedSection({
                       </div>
                       <p className="text-[10px] text-slate-400">
                         {formatDateTime(post.createdAt)}
-                        {post.postType !== "GENERAL" ? ` • ${post.postType}` : ""}
+                        {post.postType !== "GENERAL"
+                          ? ` • ${post.postType}`
+                          : ""}
                       </p>
                     </div>
-                  </div>
+                  </button>
 
                   {isOwnerOrMod && (
                     <div className="flex shrink-0 items-center gap-1">
                       {canModerate && (
                         <button
-                          onClick={() => handleModeratePost(post.id, "TOGGLE_PIN")}
+                          onClick={() =>
+                            handleModeratePost(post.id, "TOGGLE_PIN")
+                          }
                           disabled={busyPostId === post.id}
                           className={`rounded-lg p-1.5 text-slate-400 hover:bg-white/10 ${
                             post.isPinned ? "text-[#e5b454]" : ""
@@ -771,56 +1036,243 @@ export function ChurchFeedSection({
                 </div>
 
                 {/* Post Content */}
-                <div className="px-4 pb-3">
-                  <p className="whitespace-pre-line text-sm leading-relaxed text-slate-100">
-                    {post.content}
-                  </p>
-                </div>
-
-                {/* Post Photo */}
-                {post.imageUrl && (
-                  <div className="border-y border-white/5 bg-black">
-                    <img
-                      src={post.imageUrl}
-                      alt="Church wall post"
-                      className="max-h-96 w-full object-contain"
-                    />
+                {post.content && (
+                  <div className="px-4 pb-3">
+                    <p className="whitespace-pre-line text-sm leading-relaxed text-slate-100">
+                      {post.content}
+                    </p>
                   </div>
                 )}
 
-                {/* Reaction Bar: Amen / Like & Comment */}
-                <div className="grid grid-cols-2 border-t border-white/10 px-2 py-1.5 text-xs font-bold">
-                  <button
-                    onClick={() => handleToggleLike(post.id)}
-                    disabled={!isMember}
-                    className={`flex items-center justify-center gap-1.5 rounded-xl py-2 transition ${
-                      post.hasLiked
-                        ? "text-rose-400"
-                        : "text-slate-300 hover:bg-white/5 hover:text-white"
-                    }`}
-                  >
-                    <Heart
-                      className={`h-4 w-4 ${
-                        post.hasLiked ? "fill-rose-400 text-rose-400" : ""
-                      }`}
-                    />
-                    Amen {post.likeCount > 0 ? `(${post.likeCount})` : ""}
-                  </button>
+                {/* Facebook-Style Multi-Photo Grid (Click ANY photo to open Full-Screen Lightbox!) */}
+                {postImages.length > 0 && (
+                  <div className="border-y border-white/5 bg-black">
+                    {postImages.length === 1 ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setLightbox({
+                            images: postImages,
+                            index: 0,
+                            caption: post.authorName,
+                          })
+                        }
+                        className="block w-full"
+                      >
+                        <img
+                          src={postImages[0]}
+                          alt="Church wall post"
+                          className="max-h-96 w-full object-contain"
+                        />
+                      </button>
+                    ) : postImages.length === 3 ? (
+                      <div className="grid grid-cols-2 gap-0.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setLightbox({
+                              images: postImages,
+                              index: 0,
+                              caption: post.authorName,
+                            })
+                          }
+                          className="col-span-2 block overflow-hidden"
+                        >
+                          <img
+                            src={postImages[0]}
+                            alt="Post photo 1"
+                            className="h-56 w-full object-cover transition hover:opacity-95"
+                          />
+                        </button>
+                        {postImages.slice(1, 3).map((src, i) => (
+                          <button
+                            key={i}
+                            type="button"
+                            onClick={() =>
+                              setLightbox({
+                                images: postImages,
+                                index: i + 1,
+                                caption: post.authorName,
+                              })
+                            }
+                            className="block overflow-hidden"
+                          >
+                            <img
+                              src={src}
+                              alt={`Post photo ${i + 2}`}
+                              className="h-40 w-full object-cover transition hover:opacity-95"
+                            />
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-2 gap-0.5">
+                        {postImages.slice(0, 4).map((src, i) => {
+                          const extraCount =
+                            i === 3 && postImages.length > 4
+                              ? postImages.length - 4
+                              : 0;
+                          return (
+                            <button
+                              key={i}
+                              type="button"
+                              onClick={() =>
+                                setLightbox({
+                                  images: postImages,
+                                  index: i,
+                                  caption: post.authorName,
+                                })
+                              }
+                              className="relative block overflow-hidden"
+                            >
+                              <img
+                                src={src}
+                                alt={`Post photo ${i + 1}`}
+                                className="h-44 w-full object-cover transition hover:opacity-95"
+                              />
+                              {extraCount > 0 && (
+                                <span className="absolute inset-0 flex items-center justify-center bg-black/60 text-xl font-extrabold text-white">
+                                  +{extraCount}
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
 
-                  <button
-                    onClick={() =>
-                      setOpenCommentsId(commentsOpen ? null : post.id)
-                    }
-                    className="flex items-center justify-center gap-1.5 rounded-xl py-2 text-slate-300 transition hover:bg-white/5 hover:text-white"
-                  >
-                    <MessageCircle className="h-4 w-4" />
-                    Comment {post.comments.length > 0 ? `(${post.comments.length})` : ""}
-                  </button>
+                {/* Reaction & Comment Summary Strip (Like Facebook!) */}
+                {(post.likeCount > 0 || post.comments.length > 0) && (
+                  <div className="flex items-center justify-between px-4 py-2 text-[11px] text-slate-400">
+                    <div className="flex items-center gap-1.5">
+                      {post.likeCount > 0 && (
+                        <>
+                          <span className="flex -space-x-1 text-sm">
+                            {activeReactions.slice(0, 4).map((r) => (
+                              <span
+                                key={r}
+                                title={`${REACTION_META[r].label}: ${post.reactions[r]}`}
+                                className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#0b0e15] ring-1 ring-[#141821]"
+                              >
+                                {REACTION_META[r].emoji}
+                              </span>
+                            ))}
+                          </span>
+                          <span className="font-semibold text-slate-300">
+                            {post.likeCount}
+                          </span>
+                        </>
+                      )}
+                    </div>
+                    {post.comments.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setOpenCommentsId(commentsOpen ? null : post.id)
+                        }
+                        className="hover:text-white hover:underline"
+                      >
+                        {post.comments.length}{" "}
+                        {post.comments.length === 1 ? "comment" : "comments"}
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {/* Facebook-Style 5-Reaction Bar + Comment + Share */}
+                <div className="relative border-t border-white/10 px-2 py-1.5">
+                  {/* Floating 5-Reaction Emoji Picker */}
+                  {pickerOpen && isMember && (
+                    <div className="absolute -top-14 left-3 z-20 flex items-center gap-1 rounded-full border border-[#e5b454]/40 bg-[#0d111a]/95 px-2.5 py-1.5 shadow-2xl backdrop-blur-md">
+                      {REACTION_TYPES.map((r) => {
+                        const meta = REACTION_META[r];
+                        const isPicked = post.myReaction === r;
+                        return (
+                          <button
+                            key={r}
+                            type="button"
+                            onClick={() => handleReact(post.id, r)}
+                            className={`flex flex-col items-center rounded-full px-2 py-1 transition hover:scale-125 ${
+                              isPicked ? "bg-[#e5b454]/20 ring-1 ring-[#e5b454]" : ""
+                            }`}
+                            title={meta.label}
+                          >
+                            <span className="text-lg leading-none">
+                              {meta.emoji}
+                            </span>
+                            <span className="mt-0.5 text-[9px] font-bold text-slate-300">
+                              {meta.label}
+                            </span>
+                          </button>
+                        );
+                      })}
+                      <button
+                        type="button"
+                        onClick={() => setReactionPickerPostId(null)}
+                        className="ml-1 rounded-full p-1 text-slate-400 hover:bg-white/10 hover:text-white"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-3 text-xs font-bold">
+                    <button
+                      type="button"
+                      disabled={!isMember}
+                      onClick={() =>
+                        setReactionPickerPostId(pickerOpen ? null : post.id)
+                      }
+                      className={`flex items-center justify-center gap-1.5 rounded-xl py-2 transition ${
+                        myRxMeta
+                          ? myRxMeta.colorClass
+                          : "text-slate-300 hover:bg-white/5 hover:text-white"
+                      }`}
+                    >
+                      {myRxMeta ? (
+                        <>
+                          <span className="text-base leading-none">
+                            {myRxMeta.emoji}
+                          </span>
+                          <span>{myRxMeta.label}</span>
+                        </>
+                      ) : (
+                        <>
+                          <ThumbsUp className="h-4 w-4" />
+                          <span>React</span>
+                        </>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setOpenCommentsId(commentsOpen ? null : post.id)
+                      }
+                      className="flex items-center justify-center gap-1.5 rounded-xl py-2 text-slate-300 transition hover:bg-white/5 hover:text-white"
+                    >
+                      <MessageCircle className="h-4 w-4" />
+                      <span>Comment</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleSharePost(post)}
+                      className="flex items-center justify-center gap-1.5 rounded-xl py-2 text-slate-300 transition hover:bg-white/5 hover:text-[#e5b454]"
+                    >
+                      <Share2 className="h-4 w-4" />
+                      <span>
+                        {shareToastPostId === post.id ? "Copied!" : "Share"}
+                      </span>
+                    </button>
+                  </div>
                 </div>
 
                 {/* Comments Drawer */}
                 {commentsOpen && (
-                  <div className="border-t border-white/10 bg-[#0d1119] p-3.5 space-y-3">
+                  <div className="rounded-b-3xl border-t border-white/10 bg-[#0d1119] p-3.5 space-y-3">
                     {post.comments.length === 0 ? (
                       <p className="text-center text-[11px] text-slate-500">
                         No comments yet. Write an encouraging reply!
@@ -832,20 +1284,34 @@ export function ChurchFeedSection({
                             key={c.id}
                             className="flex items-start gap-2.5 rounded-2xl bg-[#141821] px-3 py-2"
                           >
-                            {c.authorAvatarUrl ? (
-                              <img
-                                src={c.authorAvatarUrl}
-                                alt={c.authorName}
-                                className="mt-0.5 h-7 w-7 shrink-0 rounded-full object-cover"
-                              />
-                            ) : (
-                              <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/10 text-[10px] font-extrabold text-[#e5b454]">
-                                {c.authorName.slice(0, 2).toUpperCase()}
-                              </div>
-                            )}
+                            <button
+                              type="button"
+                              onClick={() => onViewMemberProfile?.(c.authorId)}
+                              className="shrink-0"
+                            >
+                              {c.authorAvatarUrl ? (
+                                <img
+                                  src={c.authorAvatarUrl}
+                                  alt={c.authorName}
+                                  className="mt-0.5 h-7 w-7 rounded-full object-cover"
+                                />
+                              ) : (
+                                <div className="mt-0.5 flex h-7 w-7 items-center justify-center rounded-full bg-white/10 text-[10px] font-extrabold text-[#e5b454]">
+                                  {c.authorName.slice(0, 2).toUpperCase()}
+                                </div>
+                              )}
+                            </button>
                             <div className="min-w-0 flex-1">
                               <p className="text-[11px] font-bold text-white">
-                                {c.authorName}{" "}
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    onViewMemberProfile?.(c.authorId)
+                                  }
+                                  className="hover:text-[#e5b454]"
+                                >
+                                  {c.authorName}
+                                </button>{" "}
                                 <span className="font-normal text-[10px] text-slate-500">
                                   • {formatDateTime(c.createdAt)}
                                 </span>
@@ -906,6 +1372,16 @@ export function ChurchFeedSection({
         )}
       </div>
 
+      {/* FULL-SCREEN PHOTO LIGHTBOX */}
+      {lightbox && (
+        <PhotoLightbox
+          images={lightbox.images}
+          initialIndex={lightbox.index}
+          caption={lightbox.caption}
+          onClose={() => setLightbox(null)}
+        />
+      )}
+
       {/* ================================================================= */}
       {/* QUICK "GO LIVE" MODAL RIGHT FROM THE CHURCH HOME PAGE             */}
       {/* ================================================================= */}
@@ -929,8 +1405,10 @@ export function ChurchFeedSection({
               </button>
             </div>
             <p className="text-xs text-slate-400">
-              Paste your YouTube Live or Facebook Live link below — it will appear immediately as a playable{" "}
-              <strong className="text-rose-300">LIVE NOW</strong> player on your Church Home Page!
+              Paste your YouTube Live or Facebook Live link below — it will
+              appear immediately as a playable{" "}
+              <strong className="text-rose-300">LIVE NOW</strong> player on your
+              Church Home Page!
             </p>
 
             {liveError && (

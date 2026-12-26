@@ -1,10 +1,16 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { getChurchBySlug, getChurchMembership } from "@/lib/tenant";
+import { REACTION_TYPES, summarizeReactions } from "@/lib/post-utils";
+
+const reactSchema = z.object({
+  reaction: z.enum(REACTION_TYPES).default("LIKE"),
+});
 
 export async function POST(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ slug: string; postId: string }> }
 ) {
   const { slug, postId } = await context.params;
@@ -31,22 +37,44 @@ export async function POST(
     return NextResponse.json({ error: "Post not found." }, { status: 404 });
   }
 
+  let reaction: (typeof REACTION_TYPES)[number] = "LIKE";
+  try {
+    const raw = await request.json();
+    const parsed = reactSchema.safeParse(raw);
+    if (parsed.success) reaction = parsed.data.reaction;
+  } catch {
+    // Empty body defaults to LIKE
+  }
+
   const existing = await prisma.churchPostLike.findUnique({
     where: { postId_userId: { postId, userId: user.id } },
   });
 
   if (existing) {
-    await prisma.churchPostLike.delete({ where: { id: existing.id } });
+    if (existing.reaction === reaction) {
+      // Tapping the same reaction again removes it (just like Facebook)
+      await prisma.churchPostLike.delete({ where: { id: existing.id } });
+    } else {
+      // Switching to a different reaction updates it
+      await prisma.churchPostLike.update({
+        where: { id: existing.id },
+        data: { reaction },
+      });
+    }
   } else {
     await prisma.churchPostLike.create({
-      data: { postId, userId: user.id },
+      data: { postId, userId: user.id, reaction },
     });
   }
 
-  const likeCount = await prisma.churchPostLike.count({ where: { postId } });
+  const allLikes = await prisma.churchPostLike.findMany({
+    where: { postId },
+    select: { userId: true, reaction: true },
+  });
+
+  const summary = summarizeReactions(allLikes, user.id);
   return NextResponse.json({
     ok: true,
-    hasLiked: !existing,
-    likeCount,
+    ...summary,
   });
 }

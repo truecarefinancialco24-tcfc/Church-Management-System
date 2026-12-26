@@ -37,17 +37,27 @@ import {
   STATUS_LABELS,
 } from "@/lib/format";
 import { compressImageFile } from "@/lib/image-compress";
-import { LifeGroupItem, MemberItem, MemberWarningItem } from "./types";
+import { REACTION_META, REACTION_TYPES } from "@/lib/post-utils";
+import { PhotoLightbox } from "./PhotoLightbox";
+import {
+  ChurchPostItem,
+  LifeGroupItem,
+  MemberItem,
+  MemberWarningItem,
+} from "./types";
 
 interface MembersViewProps {
   churchSlug: string;
   members: MemberItem[];
   groups: LifeGroupItem[];
   warnings: MemberWarningItem[];
+  posts: ChurchPostItem[];
   currentMembershipId?: string | null;
   currentRole?: string | null;
   canManage: boolean;
   initialFilter?: "ALL" | "PENDING";
+  initialSelectedUserId?: string | null;
+  onClearInitialSelectedUser?: () => void;
   onMembersChange: (next: MemberItem[]) => void;
   onWarningsChange: (next: MemberWarningItem[]) => void;
   onStartDirectMessage: (targetUserId: string) => void;
@@ -100,10 +110,13 @@ export function MembersView({
   members,
   groups,
   warnings,
+  posts,
   currentMembershipId = null,
   currentRole = null,
   canManage,
   initialFilter = "ALL",
+  initialSelectedUserId = null,
+  onClearInitialSelectedUser,
   onMembersChange,
   onWarningsChange,
   onStartDirectMessage,
@@ -114,16 +127,33 @@ export function MembersView({
     "ALL" | "PENDING" | "DOWNLINE" | "LEADERS" | "NEW_BELIEVERS"
   >(initialFilter);
 
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [profileTab, setProfileTab] = useState<
+    "overview" | "posts" | "discipleship" | "downline" | "attendance"
+  >("overview");
+  const [lightbox, setLightbox] = useState<{
+    images: string[];
+    index: number;
+    caption?: string;
+  } | null>(null);
+
   useEffect(() => {
     if (initialFilter === "PENDING") {
       setFilter("PENDING");
       setSelectedId(null);
     }
   }, [initialFilter]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [profileTab, setProfileTab] = useState<
-    "overview" | "discipleship" | "downline" | "attendance"
-  >("overview");
+
+  useEffect(() => {
+    if (initialSelectedUserId) {
+      const target = members.find((m) => m.userId === initialSelectedUserId);
+      if (target) {
+        setSelectedId(target.id);
+        setProfileTab("overview");
+      }
+      onClearInitialSelectedUser?.();
+    }
+  }, [initialSelectedUserId, members, onClearInitialSelectedUser]);
   const [updatingStage, setUpdatingStage] = useState(false);
 
   // Add Member modal state
@@ -709,6 +739,9 @@ export function MembersView({
     const memberWarnings = warnings.filter(
       (w) => w.membershipId === selectedMember.id
     );
+    const memberPosts = posts.filter(
+      (p) => p.authorId === selectedMember.userId && p.status === "PUBLISHED"
+    );
 
     return (
       <div className="space-y-5">
@@ -782,16 +815,29 @@ export function MembersView({
 
         {/* FACEBOOK-STYLE COVER PHOTO + OVERLAPPING PROFILE PIC CARD */}
         <div className="overflow-hidden rounded-3xl border border-white/10 bg-[#141821]">
-          {/* Cover Photo Banner */}
+          {/* Cover Photo Banner (Clickable to view full-size!) */}
           <div className="relative h-36 w-full bg-gradient-to-r from-[#2c2111] via-[#1c1710] to-[#111520] sm:h-44">
             {selectedMember.coverUrl && (
-              <img
-                src={selectedMember.coverUrl}
-                alt={`${selectedMember.fullName} cover`}
-                className="h-full w-full object-cover"
-              />
+              <button
+                type="button"
+                onClick={() =>
+                  setLightbox({
+                    images: [selectedMember.coverUrl!],
+                    index: 0,
+                    caption: `${selectedMember.fullName} — Cover Photo`,
+                  })
+                }
+                className="block h-full w-full text-left"
+                title="Tap to view cover photo"
+              >
+                <img
+                  src={selectedMember.coverUrl}
+                  alt={`${selectedMember.fullName} cover`}
+                  className="h-full w-full object-cover transition hover:brightness-110"
+                />
+              </button>
             )}
-            <div className="absolute inset-0 bg-gradient-to-t from-[#141821] via-transparent to-transparent" />
+            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#141821] via-transparent to-transparent" />
             {canEditPhotos && (
               <label className="absolute right-3 top-3 inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/15 bg-black/60 px-3 py-1.5 text-[11px] font-bold text-white backdrop-blur-md hover:border-[#e5b454]">
                 {uploadingProfileMedia === "cover" ? (
@@ -814,14 +860,27 @@ export function MembersView({
 
           <div className="px-5 pb-5 pt-2">
             <div className="flex flex-wrap items-end gap-4">
-              {/* Overlapping Circular Profile Photo */}
+              {/* Overlapping Circular Profile Photo (Clickable to view full-size!) */}
               <div className="relative -mt-12 shrink-0">
                 {selectedMember.avatarUrl ? (
-                  <img
-                    src={selectedMember.avatarUrl}
-                    alt={selectedMember.fullName}
-                    className="h-20 w-20 rounded-full border-4 border-[#141821] object-cover shadow-xl"
-                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setLightbox({
+                        images: [selectedMember.avatarUrl!],
+                        index: 0,
+                        caption: `${selectedMember.fullName} — Profile Photo`,
+                      })
+                    }
+                    className="block rounded-full"
+                    title="Tap to view profile picture"
+                  >
+                    <img
+                      src={selectedMember.avatarUrl}
+                      alt={selectedMember.fullName}
+                      className="h-20 w-20 rounded-full border-4 border-[#141821] object-cover shadow-xl transition hover:scale-105"
+                    />
+                  </button>
                 ) : (
                   <div
                     className="flex h-20 w-20 items-center justify-center rounded-full border-4 border-[#141821] text-2xl font-extrabold text-[#090b10] shadow-xl"
@@ -929,11 +988,12 @@ export function MembersView({
           </div>
         </div>
 
-        {/* Profile Sub-tabs */}
-        <div className="grid grid-cols-4 gap-1.5 rounded-2xl border border-white/10 bg-[#141821] p-1 text-[11px] font-bold">
+        {/* Profile Sub-tabs (Facebook-Style: Overview | Posts | Level | Downline | Attend) */}
+        <div className="grid grid-cols-5 gap-1 rounded-2xl border border-white/10 bg-[#141821] p-1 text-[10px] font-bold sm:text-[11px]">
           {(
             [
               { id: "overview", label: "Overview" },
+              { id: "posts", label: `Posts (${memberPosts.length})` },
               { id: "discipleship", label: "Level" },
               { id: "downline", label: `Downline (${totalDownlineIds.size})` },
               { id: "attendance", label: "Attend" },
@@ -952,6 +1012,128 @@ export function MembersView({
             </button>
           ))}
         </div>
+
+        {/* MEMBER POSTS TIMELINE (Viewable by every member just like Facebook!) */}
+        {(profileTab === "posts" ||
+          (profileTab === "overview" && memberPosts.length > 0)) && (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <h4 className="text-sm font-extrabold text-white">
+                {selectedMember.fullName}&apos;s Posts ({memberPosts.length})
+              </h4>
+              {profileTab === "overview" && memberPosts.length > 2 && (
+                <button
+                  onClick={() => setProfileTab("posts")}
+                  className="text-xs font-bold text-[#e5b454] hover:underline"
+                >
+                  View all posts →
+                </button>
+              )}
+            </div>
+
+            {memberPosts.length === 0 ? (
+              <div className="rounded-3xl border border-dashed border-white/10 bg-[#141821] p-6 text-center text-xs text-slate-400">
+                No published posts from {selectedMember.fullName} yet.
+              </div>
+            ) : (
+              (profileTab === "overview"
+                ? memberPosts.slice(0, 2)
+                : memberPosts
+              ).map((post) => {
+                const postImages =
+                  post.imageUrls && post.imageUrls.length > 0
+                    ? post.imageUrls
+                    : post.imageUrl
+                      ? [post.imageUrl]
+                      : [];
+                const activeRx = REACTION_TYPES.filter(
+                  (r) => (post.reactions?.[r] || 0) > 0
+                );
+                return (
+                  <article
+                    key={post.id}
+                    className="overflow-hidden rounded-3xl border border-white/10 bg-[#141821]"
+                  >
+                    <div className="p-4 pb-2.5">
+                      <p className="text-[10px] text-slate-400">
+                        {formatDateTime(post.createdAt)}
+                        {post.postType !== "GENERAL"
+                          ? ` • ${post.postType}`
+                          : ""}
+                      </p>
+                      {post.content && (
+                        <p className="mt-1.5 whitespace-pre-line text-sm leading-relaxed text-slate-100">
+                          {post.content}
+                        </p>
+                      )}
+                    </div>
+
+                    {postImages.length > 0 && (
+                      <div
+                        className={`grid gap-0.5 border-y border-white/5 bg-black ${
+                          postImages.length === 1
+                            ? "grid-cols-1"
+                            : "grid-cols-2"
+                        }`}
+                      >
+                        {postImages.map((src, i) => (
+                          <button
+                            key={i}
+                            type="button"
+                            onClick={() =>
+                              setLightbox({
+                                images: postImages,
+                                index: i,
+                                caption: `${selectedMember.fullName}'s Post`,
+                              })
+                            }
+                            className="block overflow-hidden"
+                          >
+                            <img
+                              src={src}
+                              alt={`Post photo ${i + 1}`}
+                              className={`w-full object-cover transition hover:opacity-90 ${
+                                postImages.length === 1
+                                  ? "max-h-80 object-contain"
+                                  : "h-40"
+                              }`}
+                            />
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-between px-4 py-2.5 text-[11px] text-slate-400">
+                      <span className="flex items-center gap-1">
+                        {activeRx.map((r) => (
+                          <span key={r}>{REACTION_META[r].emoji}</span>
+                        ))}
+                        <span>
+                          {post.likeCount}{" "}
+                          {post.likeCount === 1 ? "reaction" : "reactions"}
+                        </span>
+                      </span>
+                      <span>
+                        {post.comments.length}{" "}
+                        {post.comments.length === 1 ? "comment" : "comments"}
+                      </span>
+                    </div>
+                  </article>
+                );
+              })
+            )}
+          </div>
+        )}
+
+        {/* Full-Screen Photo Lightbox for Profile Pic, Cover Photo & Post Photos */}
+        {lightbox && (
+          <PhotoLightbox
+            images={lightbox.images}
+            initialIndex={lightbox.index}
+            caption={lightbox.caption}
+            onClose={() => setLightbox(null)}
+          />
+        )}
 
         {/* Discipleship Journey 5-Stage Tracker */}
         {(profileTab === "overview" || profileTab === "discipleship") && (

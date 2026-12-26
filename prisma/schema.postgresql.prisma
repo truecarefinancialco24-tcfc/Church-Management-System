@@ -513,6 +513,8 @@ model ChurchPost {
   postType   String   @default("GENERAL")
   content    String
   imageUrl   String?
+  // JSON array of compressed image URLs for multi-photo posts
+  imageUrls  String?
   // PUBLISHED | PENDING_REVIEW | REMOVED
   status     String   @default("PUBLISHED")
   flagReason String?
@@ -532,6 +534,8 @@ model ChurchPostLike {
   id        String   @id @default(cuid())
   postId    String
   userId    String
+  // LIKE | HEART | HUG | PRAYER | FUNNY
+  reaction  String   @default("LIKE")
   createdAt DateTime @default(now())
 
   post ChurchPost @relation(fields: [postId], references: [id], onDelete: Cascade)

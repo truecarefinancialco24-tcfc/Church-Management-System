@@ -48,7 +48,10 @@ export function normalizePhoneNumber(raw?: string | null): string | null {
   const cleaned = raw.trim().replace(/[\s\-().]/g, "");
   if (!cleaned) return null;
 
-  // Philippine formats
+  // Philippine formats (including accidental +6309... / 6309...)
+  if (/^\+?6309\d{9}$/.test(cleaned)) {
+    return `+63${cleaned.slice(-10)}`;
+  }
   if (/^09\d{9}$/.test(cleaned)) {
     return `+63${cleaned.slice(1)}`;
   }

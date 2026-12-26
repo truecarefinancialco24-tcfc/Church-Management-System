@@ -189,6 +189,9 @@ export function ChurchPortalClient({
   const [posts, setPosts] = useState(initialPosts);
   const [warnings, setWarnings] = useState(initialWarnings);
   const [chatTargetUserId, setChatTargetUserId] = useState<string | null>(null);
+  const [profileTargetUserId, setProfileTargetUserId] = useState<string | null>(
+    null
+  );
   const [meetings, setMeetings] = useState(initialMeetings);
   const [quickVideoRoom, setQuickVideoRoom] = useState<{
     roomCode: string;
@@ -927,6 +930,11 @@ export function ChurchPortalClient({
                   setSermons((prev) => [created, ...prev])
                 }
                 onAcknowledgeWarning={handleAcknowledgeWarning}
+                onViewMemberProfile={(targetUserId) => {
+                  setMembersInitialFilter("ALL");
+                  setProfileTargetUserId(targetUserId);
+                  setScreen("members");
+                }}
               />
             )}
 
@@ -966,10 +974,13 @@ export function ChurchPortalClient({
                 members={members}
                 groups={groups}
                 warnings={warnings}
+                posts={posts}
                 currentMembershipId={membership?.id ?? null}
                 currentRole={membership?.role ?? null}
                 canManage={permissions.canAccessAdmin}
                 initialFilter={membersInitialFilter}
+                initialSelectedUserId={profileTargetUserId}
+                onClearInitialSelectedUser={() => setProfileTargetUserId(null)}
                 onMembersChange={setMembers}
                 onWarningsChange={setWarnings}
                 onStartDirectMessage={(targetUserId) => {

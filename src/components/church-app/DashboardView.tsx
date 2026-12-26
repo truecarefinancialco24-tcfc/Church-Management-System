@@ -28,6 +28,7 @@ import { STATUS_LABELS } from "@/lib/format";
 import { compressImageFile } from "@/lib/image-compress";
 import { ChurchEmblem } from "../ChurchEmblem";
 import { ChurchFeedSection } from "./ChurchFeedSection";
+import { PhotoLightbox } from "./PhotoLightbox";
 import {
   AppScreen,
   AttendanceItem,
@@ -67,6 +68,7 @@ interface DashboardViewProps {
   onPostsChange: (next: ChurchPostItem[]) => void;
   onLiveSermonCreated: (sermon: ChurchSermonItem) => void;
   onAcknowledgeWarning: (warningId: string) => void;
+  onViewMemberProfile?: (userId: string) => void;
 }
 
 function getDaysUntilBirthday(birthdayStr: string | null): {
@@ -149,8 +151,13 @@ export function DashboardView({
   onPostsChange,
   onLiveSermonCreated,
   onAcknowledgeWarning,
+  onViewMemberProfile,
 }: DashboardViewProps) {
   const [uploadingCover, setUploadingCover] = useState(false);
+  const [churchLightbox, setChurchLightbox] = useState<{
+    images: string[];
+    caption: string;
+  } | null>(null);
   const unacknowledgedWarnings = myWarnings.filter((w) => !w.acknowledgedAt);
 
   const pendingApprovals = members.filter(
@@ -380,21 +387,33 @@ export function DashboardView({
 
       {/* FACEBOOK-STYLE CHURCH COVER PHOTO + OVERLAPPING LOGO HERO */}
       <div className="overflow-hidden rounded-3xl border border-white/10 bg-[#141821] shadow-xl">
-        {/* Wide Cover Photo */}
+        {/* Wide Cover Photo (Clickable to view full-size!) */}
         <div className="relative h-36 w-full bg-gradient-to-br from-[#2b2113] via-[#1b1610] to-[#11151f] sm:h-44">
           {church.bannerUrl ? (
-            <img
-              src={church.bannerUrl}
-              alt={`${church.name} cover`}
-              className="h-full w-full object-cover"
-            />
+            <button
+              type="button"
+              onClick={() =>
+                setChurchLightbox({
+                  images: [church.bannerUrl!],
+                  caption: `${church.name} — Cover Photo`,
+                })
+              }
+              className="block h-full w-full"
+              title="Tap to view church cover photo"
+            >
+              <img
+                src={church.bannerUrl}
+                alt={`${church.name} cover`}
+                className="h-full w-full object-cover transition hover:brightness-110"
+              />
+            </button>
           ) : (
             <div
               className="pointer-events-none absolute -right-10 -top-10 h-44 w-44 rounded-full opacity-30 blur-3xl"
               style={{ backgroundColor: church.primaryColor }}
             />
           )}
-          <div className="absolute inset-0 bg-gradient-to-t from-[#141821] via-[#141821]/25 to-transparent" />
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#141821] via-[#141821]/25 to-transparent" />
           {canManageChurch && (
             <label className="absolute right-3 top-3 inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/15 bg-black/60 px-3 py-1.5 text-[11px] font-bold text-white backdrop-blur-md hover:border-[#e5b454]">
               {uploadingCover ? (
@@ -416,14 +435,35 @@ export function DashboardView({
         {/* Overlapping Church Logo + Welcome Header */}
         <div className="relative px-5 pb-5 pt-2">
           <div className="flex items-end gap-3.5">
-            <div className="-mt-12 shrink-0 rounded-full border-4 border-[#141821] bg-[#141821] shadow-xl">
-              <ChurchEmblem
-                color={church.primaryColor}
-                logoUrl={church.logoUrl}
-                alt={church.name}
-                size={68}
-              />
-            </div>
+            {church.logoUrl ? (
+              <button
+                type="button"
+                onClick={() =>
+                  setChurchLightbox({
+                    images: [church.logoUrl!],
+                    caption: `${church.name} — Profile Logo`,
+                  })
+                }
+                className="-mt-12 shrink-0 rounded-full border-4 border-[#141821] bg-[#141821] shadow-xl transition hover:scale-105"
+                title="Tap to view church photo"
+              >
+                <ChurchEmblem
+                  color={church.primaryColor}
+                  logoUrl={church.logoUrl}
+                  alt={church.name}
+                  size={68}
+                />
+              </button>
+            ) : (
+              <div className="-mt-12 shrink-0 rounded-full border-4 border-[#141821] bg-[#141821] shadow-xl">
+                <ChurchEmblem
+                  color={church.primaryColor}
+                  logoUrl={church.logoUrl}
+                  alt={church.name}
+                  size={68}
+                />
+              </div>
+            )}
             <div className="min-w-0 flex-1 pb-0.5">
               <p className="truncate text-[10px] font-bold uppercase tracking-widest text-slate-400">
                 {church.city || "Church Home"}
@@ -473,7 +513,16 @@ export function DashboardView({
         onPostsChange={onPostsChange}
         onLiveSermonCreated={onLiveSermonCreated}
         onNavigate={onNavigate}
+        onViewMemberProfile={onViewMemberProfile}
       />
+
+      {churchLightbox && (
+        <PhotoLightbox
+          images={churchLightbox.images}
+          caption={churchLightbox.caption}
+          onClose={() => setChurchLightbox(null)}
+        />
+      )}
 
       {/* 4 Vibrant KPI Stat Cards (2x2 Grid) */}
       <div className="grid grid-cols-2 gap-3.5">

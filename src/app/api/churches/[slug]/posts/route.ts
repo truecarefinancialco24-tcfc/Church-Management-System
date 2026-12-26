@@ -9,18 +9,22 @@ import {
   logAudit,
 } from "@/lib/tenant";
 import { moderatePostText } from "@/lib/content-moderation";
+import { parsePostImages, summarizeReactions } from "@/lib/post-utils";
 
 const createPostSchema = z.object({
   content: z
     .string()
     .trim()
-    .min(1, "Please write something to share with your church family.")
-    .max(2000, "Post is too long (max 2,000 characters)."),
+    .max(2000, "Post is too long (max 2,000 characters).")
+    .optional(),
   postType: z
     .enum(["GENERAL", "TESTIMONY", "PRAYER", "VERSE", "LIVE"])
     .default("GENERAL"),
   imageUrl: z.string().trim().max(380000).nullable().optional(),
+  imageUrls: z.array(z.string().trim().max(260000)).max(6).optional(),
   imageFlagged: z.boolean().optional(),
+  // Optional client safety-shield telemetry to record an automatic warning when nude media is blocked
+  blockedMediaReason: z.string().trim().max(300).optional(),
 });
 
 const patchPostSchema = z.object({
@@ -42,40 +46,85 @@ export async function GET(
   const membership = user ? await getChurchMembership(church.id, user.id) : null;
   const isModerator = canAccessAdmin(membership?.role);
 
-  const posts = await prisma.churchPost.findMany({
-    where: {
-      churchId: church.id,
-      ...(isModerator
-        ? { status: { in: ["PUBLISHED", "PENDING_REVIEW"] } }
-        : user
-          ? {
-              OR: [
-                { status: "PUBLISHED" },
-                { status: "PENDING_REVIEW", authorId: user.id },
-              ],
-            }
-          : { status: "PUBLISHED" }),
-    },
-    include: {
-      author: {
-        select: { id: true, fullName: true, avatarUrl: true },
+  const [posts, memberships] = await Promise.all([
+    prisma.churchPost.findMany({
+      where: {
+        churchId: church.id,
+        ...(isModerator
+          ? { status: { in: ["PUBLISHED", "PENDING_REVIEW"] } }
+          : user
+            ? {
+                OR: [
+                  { status: "PUBLISHED" },
+                  { status: "PENDING_REVIEW", authorId: user.id },
+                ],
+              }
+            : { status: "PUBLISHED" }),
       },
-      likes: {
-        select: { userId: true },
-      },
-      comments: {
-        include: {
-          author: { select: { id: true, fullName: true, avatarUrl: true } },
+      include: {
+        author: {
+          select: { id: true, fullName: true, avatarUrl: true },
         },
-        orderBy: { createdAt: "asc" },
-        take: 40,
+        likes: {
+          select: { userId: true, reaction: true },
+        },
+        comments: {
+          include: {
+            author: { select: { id: true, fullName: true, avatarUrl: true } },
+          },
+          orderBy: { createdAt: "asc" },
+          take: 40,
+        },
       },
-    },
-    orderBy: [{ isPinned: "desc" }, { createdAt: "desc" }],
-    take: 50,
+      orderBy: [{ isPinned: "desc" }, { createdAt: "desc" }],
+      take: 50,
+    }),
+    prisma.churchMembership.findMany({
+      where: { churchId: church.id },
+      select: { userId: true, ministryTitle: true, role: true },
+    }),
+  ]);
+
+  const titleByUserId = new Map(
+    memberships.map((m) => [m.userId, m.ministryTitle || m.role])
+  );
+
+  const normalized = posts.map((p) => {
+    const imgs = parsePostImages(p.imageUrl, p.imageUrls);
+    const rx = summarizeReactions(p.likes, user?.id ?? null);
+    return {
+      id: p.id,
+      authorId: p.authorId,
+      authorName: p.author.fullName,
+      authorAvatarUrl: p.author.avatarUrl,
+      authorTitle: titleByUserId.get(p.authorId) || null,
+      postType: p.postType,
+      content: p.content,
+      imageUrl: imgs[0] || null,
+      imageUrls: imgs,
+      status: p.status,
+      flagReason: p.flagReason,
+      isPinned: p.isPinned,
+      createdAt: p.createdAt.toISOString(),
+      likeCount: rx.likeCount,
+      hasLiked: rx.hasLiked,
+      myReaction: rx.myReaction,
+      reactions: rx.reactions,
+      comments: p.comments.map((c) => ({
+        id: c.id,
+        authorId: c.authorId,
+        authorName: c.author.fullName,
+        authorAvatarUrl: c.author.avatarUrl,
+        content: c.content,
+        createdAt: c.createdAt.toISOString(),
+      })),
+    };
   });
 
-  return NextResponse.json({ posts });
+  return NextResponse.json(
+    { posts: normalized },
+    { headers: { "Cache-Control": "no-store, max-age=0" } }
+  );
 }
 
 export async function POST(
@@ -127,10 +176,8 @@ export async function POST(
       );
     }
 
-    // 1. Strict Text Content Safety Check (Bisaya, Tagalog, English bad words, NSFW, restricted links)
-    const modCheck = moderatePostText(parsed.data.content);
-    if (!modCheck.allowed) {
-      // Automatically record a SYSTEM_AUTO violation warning on the member's record
+    // 0. If the client Photo Safety Scanner blocked a nude/explicit image, log an automatic warning
+    if (parsed.data.blockedMediaReason) {
       if (membership.role !== "OWNER") {
         await prisma.memberWarning
           .create({
@@ -139,11 +186,8 @@ export async function POST(
               membershipId: membership.id,
               issuedByName: "ChurchOne Safety System",
               source: "SYSTEM_AUTO",
-              category:
-                modCheck.category === "NSFW_EXPLICIT"
-                  ? "INAPPROPRIATE_MEDIA"
-                  : "PROFANITY",
-              reason: `Automatic warning: Attempted to publish restricted content on the church wall (${modCheck.category || "GUIDELINES"}).`,
+              category: "INAPPROPRIATE_MEDIA",
+              reason: `Automatic restriction: ${parsed.data.blockedMediaReason}`,
             },
           })
           .catch(() => {});
@@ -151,40 +195,93 @@ export async function POST(
       return NextResponse.json(
         {
           error:
-            modCheck.reason ||
-            "Your post violates church community guidelines and was blocked. An automatic warning has been recorded.",
+            "Inappropriate or nude photo was automatically blocked by Church Safety Filter.",
           moderated: true,
         },
         { status: 400 }
       );
     }
 
-    // 2. Validate image format if present
-    const cleanImage = parsed.data.imageUrl?.trim() || null;
-    if (
-      cleanImage &&
-      !cleanImage.startsWith("data:image/") &&
-      !cleanImage.startsWith("https://")
-    ) {
+    // Collect normalized list of photos (up to 6)
+    const rawImages: string[] = [];
+    if (Array.isArray(parsed.data.imageUrls) && parsed.data.imageUrls.length > 0) {
+      for (const img of parsed.data.imageUrls) {
+        if (img.trim()) rawImages.push(img.trim());
+      }
+    } else if (parsed.data.imageUrl && parsed.data.imageUrl.trim()) {
+      rawImages.push(parsed.data.imageUrl.trim());
+    }
+
+    const contentText = (parsed.data.content || "").trim();
+    if (!contentText && rawImages.length === 0) {
       return NextResponse.json(
-        { error: "Unsupported photo format." },
+        { error: "Please write a message or attach at least one photo." },
         { status: 400 }
       );
     }
 
-    // 3. Photo Moderation Policy:
-    //    - Pastors, Admins, Leaders publish immediately (unless auto-flagged borderline)
-    //    - Regular Member photos go to Pastor Review Queue so NO nudes/inappropriate images ever appear publicly!
-    const isLeaderOrPastor = canAccessAdmin(membership.role);
-    const needsPhotoReview =
-      Boolean(cleanImage) &&
-      (!isLeaderOrPastor || Boolean(parsed.data.imageFlagged));
+    // 1. Strict Text Content Safety Check (Bisaya, Tagalog, English bad words, NSFW, restricted links)
+    if (contentText) {
+      const modCheck = moderatePostText(contentText);
+      if (!modCheck.allowed) {
+        if (membership.role !== "OWNER") {
+          await prisma.memberWarning
+            .create({
+              data: {
+                churchId: church.id,
+                membershipId: membership.id,
+                issuedByName: "ChurchOne Safety System",
+                source: "SYSTEM_AUTO",
+                category:
+                  modCheck.category === "NSFW_EXPLICIT"
+                    ? "INAPPROPRIATE_MEDIA"
+                    : "PROFANITY",
+                reason: `Automatic warning: Attempted to publish restricted content on the church wall (${modCheck.category || "GUIDELINES"}).`,
+              },
+            })
+            .catch(() => {});
+        }
+        return NextResponse.json(
+          {
+            error:
+              modCheck.reason ||
+              "Your post violates church community guidelines and was blocked. An automatic warning has been recorded.",
+            moderated: true,
+          },
+          { status: 400 }
+        );
+      }
+    }
 
+    // 2. Validate every photo format and total size (Cloudflare D1 row safety < 850KB)
+    let totalBytes = 0;
+    for (const img of rawImages) {
+      if (!img.startsWith("data:image/") && !img.startsWith("https://")) {
+        return NextResponse.json(
+          { error: "Unsupported photo format." },
+          { status: 400 }
+        );
+      }
+      totalBytes += img.length;
+    }
+    if (totalBytes > 820000) {
+      return NextResponse.json(
+        {
+          error:
+            "Selected photos are too large together. Please upload up to 4 smaller photos.",
+        },
+        { status: 400 }
+      );
+    }
+
+    // 3. Automatic Anti-Nude Photo Policy:
+    //    - High-risk nude photos are ALREADY blocked automatically before upload!
+    //    - Borderline flagged photos (imageFlagged === true) go to Pastor Safety Review queue
+    //    - Safe photos that pass the automatic safety scan publish immediately to the wall!
+    const needsPhotoReview = rawImages.length > 0 && Boolean(parsed.data.imageFlagged);
     const status = needsPhotoReview ? "PENDING_REVIEW" : "PUBLISHED";
     const flagReason = needsPhotoReview
-      ? parsed.data.imageFlagged
-        ? "Flagged by Photo Safety Filter — requires Pastor approval"
-        : "Member photo awaiting Pastor review before appearing publicly"
+      ? "Borderline photo flagged by Automatic Safety Filter — requires Pastor approval"
       : null;
 
     const created = await prisma.churchPost.create({
@@ -192,8 +289,9 @@ export async function POST(
         churchId: church.id,
         authorId: user.id,
         postType: parsed.data.postType,
-        content: parsed.data.content,
-        imageUrl: cleanImage,
+        content: contentText,
+        imageUrl: rawImages[0] || null,
+        imageUrls: rawImages.length > 0 ? JSON.stringify(rawImages) : null,
         status,
         flagReason,
       },
@@ -201,7 +299,7 @@ export async function POST(
         author: {
           select: { id: true, fullName: true, avatarUrl: true },
         },
-        likes: { select: { userId: true } },
+        likes: { select: { userId: true, reaction: true } },
         comments: {
           include: {
             author: { select: { id: true, fullName: true, avatarUrl: true } },
@@ -209,6 +307,8 @@ export async function POST(
         },
       },
     });
+
+    const rx = summarizeReactions([], user.id);
 
     return NextResponse.json(
       {
@@ -220,13 +320,16 @@ export async function POST(
           authorTitle: membership.ministryTitle || membership.role,
           postType: created.postType,
           content: created.content,
-          imageUrl: created.imageUrl,
+          imageUrl: rawImages[0] || null,
+          imageUrls: rawImages,
           status: created.status,
           flagReason: created.flagReason,
           isPinned: created.isPinned,
           createdAt: created.createdAt.toISOString(),
-          likeCount: 0,
-          hasLiked: false,
+          likeCount: rx.likeCount,
+          hasLiked: rx.hasLiked,
+          myReaction: rx.myReaction,
+          reactions: rx.reactions,
           comments: [],
         },
         pendingReview: needsPhotoReview,

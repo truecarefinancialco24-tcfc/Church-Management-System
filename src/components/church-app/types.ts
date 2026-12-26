@@ -1,4 +1,5 @@
 import type { CustomModulesConfig } from "@/lib/custom-modules";
+import type { ReactionType } from "@/lib/post-utils";
 
 export type AppScreen =
   | "home"
@@ -285,12 +286,15 @@ export interface ChurchPostItem {
   postType: string;
   content: string;
   imageUrl: string | null;
+  imageUrls: string[];
   status: string;
   flagReason: string | null;
   isPinned: boolean;
   createdAt: string;
   likeCount: number;
   hasLiked: boolean;
+  myReaction: ReactionType | null;
+  reactions: Record<ReactionType, number>;
   comments: ChurchPostCommentItem[];
 }
 

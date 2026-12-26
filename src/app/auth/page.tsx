@@ -135,9 +135,14 @@ function AuthFormInner() {
       const target =
         searchParams.get("next") ||
         (churchSlugParam ? `/c/${churchSlugParam}` : null) ||
-        (data.user?.isPlatformAdmin ? "/super-admin" : "/");
-      router.push(target);
-      router.refresh();
+        (data.user?.isPlatformAdmin
+          ? "/super-admin"
+          : data.defaultChurchSlug
+            ? `/c/${data.defaultChurchSlug}`
+            : "/");
+      // Hard navigation ensures the fresh session cookie is sent immediately across all mobile browsers & PWAs
+      window.location.assign(target);
+      return;
     } catch {
       setError("Network error. Please try again.");
       setLoading(false);
@@ -185,9 +190,14 @@ function AuthFormInner() {
       const target =
         searchParams.get("next") ||
         (churchSlugParam ? `/c/${churchSlugParam}` : null) ||
-        (data.user?.isPlatformAdmin ? "/super-admin" : "/");
-      router.push(target);
-      router.refresh();
+        (data.user?.isPlatformAdmin
+          ? "/super-admin"
+          : data.defaultChurchSlug
+            ? `/c/${data.defaultChurchSlug}`
+            : "/");
+      // Hard navigation ensures the fresh session cookie is sent immediately across all mobile browsers & PWAs
+      window.location.assign(target);
+      return;
     } catch {
       setError("Network error. Please try again.");
       setLoading(false);

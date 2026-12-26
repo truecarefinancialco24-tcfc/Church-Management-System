@@ -102,15 +102,29 @@ export async function POST(request: Request) {
     resetRateLimit(rateKey);
     await createSession(user.id);
 
-    return NextResponse.json({
-      user: {
-        id: user.id,
-        email: user.email,
-        fullName: user.fullName,
-        phone: user.phone,
-        isPlatformAdmin: user.isPlatformAdmin,
+    // Find user's primary church so signing in from ANY phone redirects straight into their church!
+    const primaryMembership = await prisma.churchMembership.findFirst({
+      where: { userId: user.id },
+      select: {
+        role: true,
+        church: { select: { slug: true, name: true } },
       },
+      orderBy: { joinedAt: "desc" },
     });
+
+    return NextResponse.json(
+      {
+        user: {
+          id: user.id,
+          email: user.email,
+          fullName: user.fullName,
+          phone: user.phone,
+          isPlatformAdmin: user.isPlatformAdmin,
+        },
+        defaultChurchSlug: primaryMembership?.church.slug ?? null,
+      },
+      { headers: { "Cache-Control": "no-store" } }
+    );
   } catch (error) {
     console.error("Login error:", error);
     return NextResponse.json({ error: "Login failed." }, { status: 500 });

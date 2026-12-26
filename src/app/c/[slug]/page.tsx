@@ -11,6 +11,7 @@ import {
   getChurchMembership,
 } from "@/lib/tenant";
 import { parseCustomModules } from "@/lib/custom-modules";
+import { parsePostImages, summarizeReactions } from "@/lib/post-utils";
 import { getSubscriptionLifecycle, normalizePlanTier } from "@/lib/plans";
 import { maybeSendChurchRenewalReminder } from "@/lib/subscription-alerts";
 import { ChurchPortalClient } from "@/components/ChurchPortalClient";
@@ -235,7 +236,7 @@ export default async function ChurchPortalPage({
       },
       include: {
         author: { select: { id: true, fullName: true, avatarUrl: true } },
-        likes: { select: { userId: true } },
+        likes: { select: { userId: true, reaction: true } },
         comments: {
           include: {
             author: { select: { id: true, fullName: true, avatarUrl: true } },
@@ -564,30 +565,37 @@ export default async function ChurchPortalPage({
         notes: r.notes,
         createdAt: r.createdAt.toISOString(),
       }))}
-      initialPosts={churchPosts.map((p) => ({
-        id: p.id,
-        authorId: p.authorId,
-        authorName: p.author.fullName,
-        authorAvatarUrl: p.author.avatarUrl,
-        authorTitle: memberTitleByUserId.get(p.authorId) || null,
-        postType: p.postType,
-        content: p.content,
-        imageUrl: p.imageUrl,
-        status: p.status,
-        flagReason: p.flagReason,
-        isPinned: p.isPinned,
-        createdAt: p.createdAt.toISOString(),
-        likeCount: p.likes.length,
-        hasLiked: user ? p.likes.some((l) => l.userId === user.id) : false,
-        comments: p.comments.map((c) => ({
-          id: c.id,
-          authorId: c.authorId,
-          authorName: c.author.fullName,
-          authorAvatarUrl: c.author.avatarUrl,
-          content: c.content,
-          createdAt: c.createdAt.toISOString(),
-        })),
-      }))}
+      initialPosts={churchPosts.map((p) => {
+        const imgs = parsePostImages(p.imageUrl, p.imageUrls);
+        const rx = summarizeReactions(p.likes, user?.id ?? null);
+        return {
+          id: p.id,
+          authorId: p.authorId,
+          authorName: p.author.fullName,
+          authorAvatarUrl: p.author.avatarUrl,
+          authorTitle: memberTitleByUserId.get(p.authorId) || null,
+          postType: p.postType,
+          content: p.content,
+          imageUrl: imgs[0] || null,
+          imageUrls: imgs,
+          status: p.status,
+          flagReason: p.flagReason,
+          isPinned: p.isPinned,
+          createdAt: p.createdAt.toISOString(),
+          likeCount: rx.likeCount,
+          hasLiked: rx.hasLiked,
+          myReaction: rx.myReaction,
+          reactions: rx.reactions,
+          comments: p.comments.map((c) => ({
+            id: c.id,
+            authorId: c.authorId,
+            authorName: c.author.fullName,
+            authorAvatarUrl: c.author.avatarUrl,
+            content: c.content,
+            createdAt: c.createdAt.toISOString(),
+          })),
+        };
+      })}
       initialWarnings={memberWarnings.map((w) => ({
         id: w.id,
         membershipId: w.membershipId,
