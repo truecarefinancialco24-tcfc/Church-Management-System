@@ -7,6 +7,7 @@ import {
   ArrowLeft,
   Building2,
   CheckCircle2,
+  CreditCard,
   Crown,
   HeartHandshake,
   Loader2,
@@ -18,11 +19,12 @@ import { ChurchEmblem } from "@/components/ChurchEmblem";
 import { compressImageFile } from "@/lib/image-compress";
 import {
   BillingCycle,
+  buildPlans,
+  computePlanPrice,
   PLAN_ORDER,
-  PLANS,
   PlanTier,
-  YEARLY_DISCOUNT_PERCENT,
 } from "@/lib/plans";
+import type { PlatformPaymentSettings } from "@/components/church-app/types";
 
 const COLOR_PRESETS = [
   { name: "Royal Gold", primary: "#e5b454", accent: "#10b981" },
@@ -75,6 +77,14 @@ function CreateChurchFormInner() {
   const [billingCycle, setBillingCycle] = useState<BillingCycle>(
     initialCycleParam === "MONTHLY" ? "MONTHLY" : "YEARLY"
   );
+  const [platformSettings, setPlatformSettings] =
+    useState<PlatformPaymentSettings | null>(null);
+  const [subPayMethod, setSubPayMethod] = useState<"GCASH" | "MAYA" | "BANK">(
+    "GCASH"
+  );
+  const [subReferenceNo, setSubReferenceNo] = useState("");
+  const [subProofUrl, setSubProofUrl] = useState<string | null>(null);
+  const [uploadingProof, setUploadingProof] = useState(false);
 
   const [addGivingNow, setAddGivingNow] = useState(true);
   const [provider, setProvider] = useState<"GCASH" | "MAYA" | "QRPH" | "BANK">("GCASH");
@@ -93,7 +103,27 @@ function CreateChurchFormInner() {
         setCheckingAuth(false);
       })
       .catch(() => setCheckingAuth(false));
+
+    fetch("/api/platform/settings")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.settings) {
+          setPlatformSettings(data.settings);
+          if (data.settings.gcashNumber) setSubPayMethod("GCASH");
+          else if (data.settings.mayaNumber) setSubPayMethod("MAYA");
+          else if (data.settings.bankAccountNumber) setSubPayMethod("BANK");
+        }
+      })
+      .catch(() => {});
   }, []);
+
+  const dynamicPlans = buildPlans(platformSettings || undefined);
+  const discountPct = platformSettings?.yearlyDiscountPercent ?? 30;
+  const selectedPricing = computePlanPrice(
+    planTier,
+    planTier === "BASIC" ? "MONTHLY" : billingCycle,
+    platformSettings || undefined
+  );
 
   function handleNameChange(val: string) {
     setName(val);
@@ -119,6 +149,20 @@ function CreateChurchFormInner() {
         planTier,
         billingCycle: planTier === "BASIC" ? "MONTHLY" : billingCycle,
       };
+      if (planTier !== "BASIC") {
+        if (subReferenceNo.trim().length < 4) {
+          setError(
+            `Please enter your ${subPayMethod} payment reference number for the ${dynamicPlans[planTier].name} plan (or select Basic Free to launch with ₱0).`
+          );
+          setSubmitting(false);
+          return;
+        }
+        payload.subscriptionPayment = {
+          paymentMethod: subPayMethod,
+          referenceNo: subReferenceNo.trim(),
+          proofUrl: subProofUrl,
+        };
+      }
       if (addGivingNow && accountNumber.trim() && accountName.trim()) {
         payload.initialChannel = {
           provider,
@@ -279,14 +323,14 @@ function CreateChurchFormInner() {
                         : "text-slate-400"
                     }`}
                   >
-                    Yearly (-{YEARLY_DISCOUNT_PERCENT}%)
+                    Yearly (-{discountPct}%)
                   </button>
                 </div>
               </div>
 
               <div className="grid gap-3 sm:grid-cols-3">
                 {PLAN_ORDER.map((tierKey) => {
-                  const p = PLANS[tierKey];
+                  const p = dynamicPlans[tierKey];
                   const active = planTier === tierKey;
                   const monthlyVal =
                     billingCycle === "YEARLY"
@@ -315,13 +359,159 @@ function CreateChurchFormInner() {
                       </p>
                       {tierKey !== "BASIC" && billingCycle === "YEARLY" && (
                         <p className="mt-0.5 text-[10px] font-bold text-emerald-400">
-                          ₱{p.yearlyTotal.toLocaleString()}/yr (Save 30%)
+                          ₱{p.yearlyTotal.toLocaleString()}/yr (Save {discountPct}%)
                         </p>
                       )}
                     </button>
                   );
                 })}
               </div>
+
+              {/* PAID PLAN CHECKOUT & SUPER ADMIN APPROVAL REQUIREMENT */}
+              {planTier !== "BASIC" && (
+                <div className="mt-4 rounded-2xl border border-[#e5b454]/40 bg-[#0b0e15] p-4 space-y-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="flex items-center gap-1.5 text-xs font-extrabold text-[#e5b454]">
+                        <CreditCard className="h-4 w-4" />
+                        Subscription Payment Required for {dynamicPlans[planTier].name}
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-slate-400">
+                        Send the exact amount to ChurchOne&apos;s official account below. Your workspace starts on Basic while the Platform Admin verifies your payment &amp; activates {dynamicPlans[planTier].name}!
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-[#e5b454]/15 px-3 py-1.5 text-right">
+                      <p className="text-[10px] font-bold uppercase text-slate-400">
+                        Total Due ({billingCycle})
+                      </p>
+                      <p className="font-mono text-base font-extrabold text-[#e5b454]">
+                        ₱{selectedPricing.amount.toLocaleString()}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Active Platform Receiving Accounts */}
+                  <div className="grid gap-2 sm:grid-cols-3 text-xs">
+                    {platformSettings?.gcashNumber && (
+                      <button
+                        type="button"
+                        onClick={() => setSubPayMethod("GCASH")}
+                        className={`rounded-xl border p-3 text-left transition ${
+                          subPayMethod === "GCASH"
+                            ? "border-[#e5b454] bg-[#1e1a12]"
+                            : "border-white/10 bg-[#141821]"
+                        }`}
+                      >
+                        <p className="text-[10px] font-extrabold uppercase text-sky-400">
+                          GCash
+                        </p>
+                        <p className="mt-0.5 font-bold text-white">
+                          {platformSettings.gcashName || "ChurchOne"}
+                        </p>
+                        <p className="font-mono text-[#e5b454]">
+                          {platformSettings.gcashNumber}
+                        </p>
+                      </button>
+                    )}
+                    {platformSettings?.mayaNumber && (
+                      <button
+                        type="button"
+                        onClick={() => setSubPayMethod("MAYA")}
+                        className={`rounded-xl border p-3 text-left transition ${
+                          subPayMethod === "MAYA"
+                            ? "border-[#e5b454] bg-[#1e1a12]"
+                            : "border-white/10 bg-[#141821]"
+                        }`}
+                      >
+                        <p className="text-[10px] font-extrabold uppercase text-emerald-400">
+                          Maya
+                        </p>
+                        <p className="mt-0.5 font-bold text-white">
+                          {platformSettings.mayaName}
+                        </p>
+                        <p className="font-mono text-[#e5b454]">
+                          {platformSettings.mayaNumber}
+                        </p>
+                      </button>
+                    )}
+                    {platformSettings?.bankAccountNumber && (
+                      <button
+                        type="button"
+                        onClick={() => setSubPayMethod("BANK")}
+                        className={`rounded-xl border p-3 text-left transition ${
+                          subPayMethod === "BANK"
+                            ? "border-[#e5b454] bg-[#1e1a12]"
+                            : "border-white/10 bg-[#141821]"
+                        }`}
+                      >
+                        <p className="text-[10px] font-extrabold uppercase text-purple-400">
+                          {platformSettings.bankName || "Bank Transfer"}
+                        </p>
+                        <p className="mt-0.5 font-bold text-white">
+                          {platformSettings.bankAccountName}
+                        </p>
+                        <p className="font-mono text-[#e5b454]">
+                          {platformSettings.bankAccountNumber}
+                        </p>
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-[11px] font-bold text-slate-300">
+                        {subPayMethod} Reference Number *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        minLength={4}
+                        value={subReferenceNo}
+                        onChange={(e) => setSubReferenceNo(e.target.value)}
+                        placeholder="e.g., 9012 3456 7890"
+                        className="w-full rounded-xl border border-white/15 bg-[#141821] px-3.5 py-2.5 font-mono text-xs text-white outline-none focus:border-[#e5b454]"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-bold text-slate-300">
+                        Receipt Screenshot (Recommended)
+                      </label>
+                      <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-white/20 bg-[#141821] px-3 py-2.5 text-xs font-bold text-slate-300 hover:border-[#e5b454]">
+                        {uploadingProof ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin text-[#e5b454]" />
+                        ) : (
+                          <Upload className="h-3.5 w-3.5 text-[#e5b454]" />
+                        )}
+                        <span>
+                          {subProofUrl
+                            ? "Receipt Attached ✓"
+                            : "Upload Payment Receipt"}
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={async (e) => {
+                            const file = e.target.files?.[0];
+                            if (!file) return;
+                            setUploadingProof(true);
+                            try {
+                              const compressed = await compressImageFile(file, {
+                                maxWidth: 900,
+                                maxHeight: 1200,
+                                quality: 0.78,
+                              });
+                              setSubProofUrl(compressed);
+                            } finally {
+                              setUploadingProof(false);
+                            }
+                          }}
+                          className="hidden"
+                        />
+                      </label>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Section 2: Church Identity */}
@@ -523,7 +713,9 @@ function CreateChurchFormInner() {
                 ) : (
                   <CheckCircle2 className="h-4 w-4" />
                 )}
-                Launch on {PLANS[planTier].name} Plan
+                {planTier === "BASIC"
+                  ? `Launch Free on ${dynamicPlans.BASIC.name} Plan`
+                  : `Create Church & Submit ${dynamicPlans[planTier].name} Payment for Approval`}
               </button>
             </div>
           </form>

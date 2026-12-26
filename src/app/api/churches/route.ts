@@ -7,9 +7,10 @@ import {
   logAudit,
   slugifyChurchName,
 } from "@/lib/tenant";
-import { BASIC_FREE_DAYS } from "@/lib/plans";
+import { BASIC_FREE_DAYS, computePlanPrice } from "@/lib/plans";
 import {
   notifySuperAdminNewChurch,
+  notifySuperAdminUpgradePayment,
   sendChurchWelcomeEmail,
 } from "@/lib/mailer";
 
@@ -32,6 +33,13 @@ const createChurchSchema = z.object({
     .default("#10b981"),
   planTier: z.enum(["BASIC", "ADVANCE", "PRO"]).default("BASIC"),
   billingCycle: z.enum(["MONTHLY", "YEARLY"]).default("MONTHLY"),
+  subscriptionPayment: z
+    .object({
+      paymentMethod: z.enum(["GCASH", "MAYA", "BANK"]).default("GCASH"),
+      referenceNo: z.string().trim().min(4, "Payment reference number is required").max(100),
+      proofUrl: z.string().trim().max(350000).nullable().optional(),
+    })
+    .optional(),
   initialChannel: z
     .object({
       provider: z.enum(["GCASH", "MAYA", "QRPH", "BANK", "PAYMONGO"]),
@@ -114,6 +122,23 @@ export async function POST(request: Request) {
       update: {},
       create: { id: "default" },
     });
+
+    // If launching with paid Advance or Pro, require payment reference -> PENDING Super Admin Approval
+    const wantsPaidPlan =
+      parsed.data.planTier === "ADVANCE" || parsed.data.planTier === "PRO";
+    if (
+      wantsPaidPlan &&
+      (!parsed.data.subscriptionPayment ||
+        parsed.data.subscriptionPayment.referenceNo.trim().length < 4)
+    ) {
+      return NextResponse.json(
+        {
+          error: `To request the ${parsed.data.planTier} Plan, please send payment to ChurchOne and enter your payment reference number (or select Basic Free to start with ₱0).`,
+        },
+        { status: 400 }
+      );
+    }
+
     const basicFreeDays =
       (platformSettings.basicFreeMonths || 6) * 30 || BASIC_FREE_DAYS;
 
@@ -205,6 +230,40 @@ export async function POST(request: Request) {
       details: `Created church workspace "${church.name}" (/c/${church.slug})`,
     });
 
+    // If creator requested Advance or Pro with payment proof, create PENDING Super Admin Approval record!
+    let pendingSubscription = null;
+    if (wantsPaidPlan && parsed.data.subscriptionPayment) {
+      const targetCycle = parsed.data.billingCycle;
+      const pricing = computePlanPrice(
+        parsed.data.planTier,
+        targetCycle,
+        platformSettings
+      );
+      pendingSubscription = await prisma.subscriptionRecord.create({
+        data: {
+          churchId: church.id,
+          planTier: parsed.data.planTier,
+          billingCycle: targetCycle,
+          amount: pricing.amount,
+          discountPercent: pricing.discountPercent,
+          status: "PENDING",
+          paymentMethod: parsed.data.subscriptionPayment.paymentMethod,
+          referenceNo: parsed.data.subscriptionPayment.referenceNo.trim(),
+          proofUrl: parsed.data.subscriptionPayment.proofUrl || null,
+          submittedByName: user.fullName,
+        },
+      });
+
+      await logAudit({
+        churchId: church.id,
+        actorId: user.id,
+        action: "UPGRADE_REQUESTED",
+        entityType: "SubscriptionRecord",
+        entityId: pendingSubscription.id,
+        details: `Submitted ${parsed.data.planTier} (${targetCycle}) payment on signup via ${pendingSubscription.paymentMethod} — Ref: ${pendingSubscription.referenceNo} (PHP ${pricing.amount.toLocaleString()})`,
+      });
+    }
+
     await Promise.allSettled([
       notifySuperAdminNewChurch({
         churchName: church.name,
@@ -219,9 +278,26 @@ export async function POST(request: Request) {
         churchName: church.name,
         slug: church.slug,
       }),
+      ...(pendingSubscription
+        ? [
+            notifySuperAdminUpgradePayment({
+              churchName: church.name,
+              slug: church.slug,
+              planTier: pendingSubscription.planTier,
+              billingCycle: pendingSubscription.billingCycle,
+              amount: pendingSubscription.amount,
+              paymentMethod: pendingSubscription.paymentMethod,
+              referenceNo: pendingSubscription.referenceNo || "",
+              submittedByName: user.fullName,
+            }),
+          ]
+        : []),
     ]);
 
-    return NextResponse.json({ church }, { status: 201 });
+    return NextResponse.json(
+      { church, pendingSubscription },
+      { status: 201 }
+    );
   } catch (error) {
     console.error("Create church error:", error);
     return NextResponse.json(
