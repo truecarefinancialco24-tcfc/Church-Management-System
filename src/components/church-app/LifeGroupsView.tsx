@@ -99,14 +99,14 @@ export function LifeGroupsView({
     );
   });
 
-  function openCreateModal() {
+  function openCreateModal(presetCategory?: string, presetName?: string, presetColor?: string) {
     setEditingGroupId(null);
-    setName("");
-    setCategory("LIFE_GROUP");
+    setName(presetName || "");
+    setCategory(presetCategory || "LIFE_GROUP");
     setLeaderName("");
     setSchedule("");
     setDescription("");
-    setColor("#e5b454");
+    setColor(presetColor || "#e5b454");
     setModalError(null);
     setShowGroupModal(true);
   }
@@ -261,7 +261,7 @@ export function LifeGroupsView({
         </div>
         {canManage && (
           <button
-            onClick={openCreateModal}
+            onClick={() => openCreateModal()}
             className="flex h-9 w-9 items-center justify-center rounded-full bg-[#e5b454] text-[#090b10] shadow-md transition hover:brightness-110"
             title="Create Group / Ministry"
           >
@@ -281,7 +281,7 @@ export function LifeGroupsView({
         />
       </div>
 
-      {/* Category Filter Scroll Row */}
+      {/* ALL Ministry Categories Always Visible (Women's, Men's, Youth, Kids, Worship, Media, Prayer, etc.) */}
       <div className="flex gap-1.5 overflow-x-auto pb-1">
         <button
           onClick={() => setCatFilter("ALL")}
@@ -295,7 +295,6 @@ export function LifeGroupsView({
         </button>
         {LIFE_GROUP_CATEGORIES.map((cat) => {
           const count = groups.filter((g) => g.category === cat.value).length;
-          if (count === 0 && catFilter !== cat.value) return null;
           return (
             <button
               key={cat.value}
@@ -303,7 +302,7 @@ export function LifeGroupsView({
               className={`shrink-0 rounded-full px-3 py-1.5 text-[11px] font-bold transition ${
                 catFilter === cat.value
                   ? "bg-[#e5b454] text-[#090b10]"
-                  : "border border-white/10 bg-[#141821] text-slate-300"
+                  : "border border-white/10 bg-[#141821] text-slate-300 hover:border-[#e5b454]/40"
               }`}
             >
               {cat.label} ({count})
@@ -312,8 +311,79 @@ export function LifeGroupsView({
         })}
       </div>
 
+      {/* Quick-Add Core Ministries Bar for Pastors & Leaders */}
+      {canManage &&
+        catFilter === "ALL" &&
+        (() => {
+          const quickPresets = [
+            { cat: "WOMEN", name: "Women's Ministry", color: "#f43f5e" },
+            { cat: "MEN", name: "Men's Ministry", color: "#3b82f6" },
+            { cat: "KIDS", name: "Kids Ministry", color: "#f97316" },
+            { cat: "WORSHIP", name: "Worship Team", color: "#8b5cf6" },
+            { cat: "MEDIA", name: "Media & Sound Team", color: "#10b981" },
+            { cat: "PRAYER", name: "Prayer Intercessors", color: "#e5b454" },
+          ].filter((p) => !groups.some((g) => g.category === p.cat));
+          if (quickPresets.length === 0) return null;
+          return (
+            <div className="rounded-2xl border border-[#e5b454]/25 bg-[#141821] p-3.5 space-y-2">
+              <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#e5b454]">
+                Quick-Add Church Ministries (1 Tap)
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {quickPresets.map((p) => (
+                  <button
+                    key={p.cat}
+                    type="button"
+                    onClick={() => openCreateModal(p.cat, p.name, p.color)}
+                    className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-[#0b0e15] px-2.5 py-1.5 text-[11px] font-bold text-slate-200 hover:border-[#e5b454] hover:text-[#e5b454]"
+                  >
+                    <Plus className="h-3 w-3 text-[#e5b454]" />
+                    {p.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
+
       {/* Color-Coded Group Cards */}
       <div className="space-y-3">
+        {filtered.length === 0 && (
+          <div className="rounded-2xl border border-dashed border-white/15 bg-[#141821] p-6 text-center space-y-2.5">
+            <p className="text-sm font-bold text-white">
+              No{" "}
+              {catFilter !== "ALL"
+                ? LIFE_GROUP_CATEGORY_LABELS[catFilter] || catFilter
+                : "groups"}{" "}
+              created yet
+            </p>
+            <p className="text-xs text-slate-400">
+              {canManage
+                ? "Create this ministry now and assign its leader and members."
+                : "Your Pastor or Leaders have not added a group under this ministry yet."}
+            </p>
+            {canManage && (
+              <button
+                type="button"
+                onClick={() =>
+                  openCreateModal(
+                    catFilter === "ALL" ? "LIFE_GROUP" : catFilter,
+                    catFilter === "ALL"
+                      ? ""
+                      : LIFE_GROUP_CATEGORY_LABELS[catFilter] || ""
+                  )
+                }
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#e5b454] px-4 py-2 text-xs font-extrabold text-[#090b10]"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Create{" "}
+                {catFilter === "ALL"
+                  ? "Life Group / Ministry"
+                  : LIFE_GROUP_CATEGORY_LABELS[catFilter] || catFilter}
+              </button>
+            )}
+          </div>
+        )}
         {filtered.map((g) => {
           const isExpanded = expandedId === g.id;
           const isMember = currentMembershipId

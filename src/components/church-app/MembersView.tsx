@@ -126,8 +126,20 @@ export function MembersView({
 }: MembersViewProps) {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<
-    "ALL" | "PENDING" | "FOLLOW_UP" | "DOWNLINE" | "LEADERS" | "NEW_BELIEVERS"
+    | "ALL"
+    | "PENDING"
+    | "DISCIPLESHIP"
+    | "FOLLOW_UP"
+    | "DOWNLINE"
+    | "LEADERS"
+    | "NEW_BELIEVERS"
   >(initialFilter);
+  const [healthFilter, setHealthFilter] = useState<
+    "ALL" | "GROWING" | "STAGNANT" | "STOPPED"
+  >("ALL");
+  const [updatingHealthId, setUpdatingHealthId] = useState<string | null>(null);
+  const [discNotesDraft, setDiscNotesDraft] = useState("");
+  const [savingDiscNotes, setSavingDiscNotes] = useState(false);
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [profileTab, setProfileTab] = useState<
@@ -292,6 +304,11 @@ export function MembersView({
   const baseList = filter === "PENDING" ? pendingMembers : approvedMembers;
 
   const filtered = baseList.filter((m) => {
+    if (filter === "DISCIPLESHIP") {
+      if (healthFilter !== "ALL" && (m.discipleshipHealth || "GROWING") !== healthFilter) {
+        return false;
+      }
+    }
     if (filter === "FOLLOW_UP" && !isFollowUpTarget(m)) {
       return false;
     }
@@ -340,6 +357,43 @@ export function MembersView({
       }
     } finally {
       setUpdatingStage(false);
+    }
+  }
+
+  async function handleUpdateDiscipleshipHealth(
+    member: MemberItem,
+    nextHealth: "GROWING" | "STAGNANT" | "STOPPED",
+    notes?: string
+  ) {
+    if (!canManage) return;
+    setUpdatingHealthId(member.id);
+    try {
+      const res = await fetch(`/api/churches/${churchSlug}/members`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          membershipId: member.id,
+          discipleshipHealth: nextHealth,
+          ...(notes !== undefined ? { discipleshipNotes: notes.trim() || null } : {}),
+        }),
+      });
+      if (res.ok) {
+        onMembersChange(
+          members.map((m) =>
+            m.id === member.id
+              ? {
+                  ...m,
+                  discipleshipHealth: nextHealth,
+                  ...(notes !== undefined
+                    ? { discipleshipNotes: notes.trim() || null }
+                    : {}),
+                }
+              : m
+          )
+        );
+      }
+    } finally {
+      setUpdatingHealthId(null);
     }
   }
 
@@ -410,6 +464,8 @@ export function MembersView({
             address: m.address,
             ministryTeam: m.ministryTeam,
             discipleshipStage: m.discipleshipStage,
+            discipleshipHealth: m.discipleshipHealth || "GROWING",
+            discipleshipNotes: m.discipleshipNotes || null,
             followUpStatus: m.followUpStatus || "PENDING",
             lastFollowedUpAt: m.lastFollowedUpAt || null,
             followedUpByName: m.followedUpByName || null,
@@ -1561,6 +1617,123 @@ export function MembersView({
                 );
               })}
             </div>
+
+            {/* Discipleship Growth Status (Growing / Stagnant / Stopped) */}
+            <div className="mt-4 border-t border-white/10 pt-4 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
+                  Growth Status (Discipleship Tracker)
+                </p>
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold ${
+                    selectedMember.discipleshipHealth === "STOPPED"
+                      ? "bg-rose-500/20 text-rose-300"
+                      : selectedMember.discipleshipHealth === "STAGNANT"
+                        ? "bg-amber-500/20 text-amber-300"
+                        : "bg-emerald-500/20 text-emerald-300"
+                  }`}
+                >
+                  {selectedMember.discipleshipHealth === "STOPPED"
+                    ? "🔴 Stopped / Mi-undang"
+                    : selectedMember.discipleshipHealth === "STAGNANT"
+                      ? "🟡 Stagnant"
+                      : "🟢 Growing / Nagpadayon"}
+                </span>
+              </div>
+
+              {canManage && (
+                <>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(
+                      [
+                        {
+                          id: "GROWING" as const,
+                          label: "Growing 🌱",
+                          active:
+                            "border-emerald-400 bg-emerald-500/20 text-emerald-300",
+                        },
+                        {
+                          id: "STAGNANT" as const,
+                          label: "Stagnant ⚠️",
+                          active:
+                            "border-amber-400 bg-amber-500/20 text-amber-300",
+                        },
+                        {
+                          id: "STOPPED" as const,
+                          label: "Stopped 🔴",
+                          active: "border-rose-400 bg-rose-500/20 text-rose-300",
+                        },
+                      ] as const
+                    ).map((opt) => {
+                      const active =
+                        (selectedMember.discipleshipHealth || "GROWING") ===
+                        opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          disabled={updatingHealthId === selectedMember.id}
+                          onClick={() =>
+                            handleUpdateDiscipleshipHealth(
+                              selectedMember,
+                              opt.id
+                            )
+                          }
+                          className={`rounded-xl border py-2 text-[11px] font-extrabold transition ${
+                            active
+                              ? opt.active
+                              : "border-white/10 bg-[#0b0e15] text-slate-400 hover:text-white"
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={discNotesDraft}
+                      onChange={(e) => setDiscNotesDraft(e.target.value)}
+                      placeholder={
+                        selectedMember.discipleshipNotes ||
+                        "Add discipleship growth note (e.g. Lesson 3 done, needs visit)..."
+                      }
+                      className="flex-1 rounded-xl border border-white/10 bg-[#0b0e15] px-3 py-2 text-xs text-white placeholder:text-slate-500 outline-none focus:border-[#e5b454]"
+                    />
+                    <button
+                      type="button"
+                      disabled={savingDiscNotes || !discNotesDraft.trim()}
+                      onClick={async () => {
+                        setSavingDiscNotes(true);
+                        await handleUpdateDiscipleshipHealth(
+                          selectedMember,
+                          (selectedMember.discipleshipHealth as
+                            | "GROWING"
+                            | "STAGNANT"
+                            | "STOPPED") || "GROWING",
+                          discNotesDraft
+                        );
+                        setDiscNotesDraft("");
+                        setSavingDiscNotes(false);
+                        setEditNotice("Discipleship growth note saved!");
+                        setTimeout(() => setEditNotice(null), 2500);
+                      }}
+                      className="rounded-xl bg-[#e5b454] px-3 py-2 text-xs font-extrabold text-[#090b10] disabled:opacity-50"
+                    >
+                      Save
+                    </button>
+                  </div>
+                </>
+              )}
+
+              {selectedMember.discipleshipNotes && (
+                <p className="rounded-xl border border-white/10 bg-[#0b0e15] px-3 py-2 text-xs text-slate-200">
+                  📝 {selectedMember.discipleshipNotes}
+                </p>
+              )}
+            </div>
             </div>
           </div>
         )}
@@ -2064,6 +2237,10 @@ export function MembersView({
             ...(canManage
               ? [
                   {
+                    id: "DISCIPLESHIP" as const,
+                    label: "Discipleship Tracker",
+                  },
+                  {
                     id: "FOLLOW_UP" as const,
                     label: `Follow-Up (${needsFollowUpCount} pending)`,
                   },
@@ -2091,6 +2268,91 @@ export function MembersView({
           </button>
         ))}
       </div>
+
+      {/* DISCIPLESHIP GROWTH TRACKER SUMMARY PANEL (Growing / Stagnant / Stopped + 5-Level Funnel) */}
+      {filter === "DISCIPLESHIP" && canManage && (
+        <div className="space-y-3 rounded-3xl border border-[#e5b454]/30 bg-[#141821] p-4">
+          <div>
+            <h3 className="text-sm font-extrabold text-white">
+              Discipleship Growth Tracker
+            </h3>
+            <p className="text-[11px] text-slate-400">
+              Monitor kinsa ang nagpadayon (Growing), nag-stagnant, ug mi-undang (Stopped) sa ilang Journey with Christ.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2">
+            {(
+              [
+                {
+                  id: "GROWING" as const,
+                  label: "Growing 🌱",
+                  sub: "Nagpadayon",
+                  count: approvedMembers.filter(
+                    (m) => (m.discipleshipHealth || "GROWING") === "GROWING"
+                  ).length,
+                  cls: "border-emerald-500/40 bg-emerald-500/15 text-emerald-300",
+                },
+                {
+                  id: "STAGNANT" as const,
+                  label: "Stagnant ⚠️",
+                  sub: "Slowing down",
+                  count: approvedMembers.filter(
+                    (m) => m.discipleshipHealth === "STAGNANT"
+                  ).length,
+                  cls: "border-amber-500/40 bg-amber-500/15 text-amber-300",
+                },
+                {
+                  id: "STOPPED" as const,
+                  label: "Stopped 🔴",
+                  sub: "Mi-undang",
+                  count: approvedMembers.filter(
+                    (m) => m.discipleshipHealth === "STOPPED"
+                  ).length,
+                  cls: "border-rose-500/40 bg-rose-500/15 text-rose-300",
+                },
+              ] as const
+            ).map((card) => (
+              <button
+                key={card.id}
+                type="button"
+                onClick={() =>
+                  setHealthFilter(healthFilter === card.id ? "ALL" : card.id)
+                }
+                className={`rounded-2xl border p-3 text-left transition ${card.cls} ${
+                  healthFilter === card.id ? "ring-2 ring-white" : ""
+                }`}
+              >
+                <p className="text-[10px] font-extrabold">{card.label}</p>
+                <p className="mt-1 text-2xl font-extrabold text-white">
+                  {card.count}
+                </p>
+                <p className="text-[9px] opacity-80">{card.sub}</p>
+              </button>
+            ))}
+          </div>
+
+          {/* 5-Stage Growth Funnel */}
+          <div className="grid grid-cols-5 gap-1.5 pt-1 text-center">
+            {DISCIPLESHIP_STAGES.map((st) => {
+              const cnt = approvedMembers.filter(
+                (m) => m.discipleshipStage === st.stage
+              ).length;
+              return (
+                <div
+                  key={st.stage}
+                  className="rounded-xl border border-white/10 bg-[#0b0e15] px-1 py-2"
+                >
+                  <p className="text-xs font-extrabold text-[#e5b454]">{cnt}</p>
+                  <p className="truncate text-[9px] font-semibold text-slate-400">
+                    Lv {st.stage} {st.short}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Member Rows OR Pending Pastor Approval Cards */}
       <div className="space-y-2.5">
@@ -2222,6 +2484,23 @@ export function MembersView({
                       <span className="rounded-full bg-purple-500/15 px-1.5 py-0.5 text-[9px] font-bold text-purple-300">
                         Lv {m.discipleshipStage}/5
                       </span>
+                      {canManage && (
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[9px] font-extrabold ${
+                            m.discipleshipHealth === "STOPPED"
+                              ? "bg-rose-500/20 text-rose-300"
+                              : m.discipleshipHealth === "STAGNANT"
+                                ? "bg-amber-500/20 text-amber-300"
+                                : "bg-emerald-500/15 text-emerald-300"
+                          }`}
+                        >
+                          {m.discipleshipHealth === "STOPPED"
+                            ? "Stopped"
+                            : m.discipleshipHealth === "STAGNANT"
+                              ? "Stagnant"
+                              : "Growing"}
+                        </span>
+                      )}
                       {canManage && m.role !== "OWNER" && (
                         <span
                           className={`rounded-full px-2 py-0.5 text-[9px] font-extrabold ${

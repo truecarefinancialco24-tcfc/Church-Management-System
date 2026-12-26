@@ -94,9 +94,9 @@ export default async function ChurchPortalPage({
           },
         },
         attendanceRecords: {
-          where: { status: "PRESENT" },
+          where: { status: { in: ["PRESENT", "LATE"] } },
           orderBy: { serviceDate: "desc" },
-          take: 5,
+          take: 8,
         },
       },
       orderBy: { joinedAt: "asc" },
@@ -386,6 +386,8 @@ export default async function ChurchPortalPage({
         address: m.address,
         ministryTeam: m.ministryTeam,
         discipleshipStage: m.discipleshipStage,
+        discipleshipHealth: m.discipleshipHealth,
+        discipleshipNotes: m.discipleshipNotes,
         followUpStatus: m.followUpStatus,
         lastFollowedUpAt: m.lastFollowedUpAt
           ? m.lastFollowedUpAt.toISOString()

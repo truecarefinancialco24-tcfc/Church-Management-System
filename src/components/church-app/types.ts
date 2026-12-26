@@ -102,6 +102,8 @@ export interface MemberItem {
   address: string | null;
   ministryTeam: string | null;
   discipleshipStage: number;
+  discipleshipHealth: string;
+  discipleshipNotes: string | null;
   followUpStatus: string;
   lastFollowedUpAt: string | null;
   followedUpByName: string | null;

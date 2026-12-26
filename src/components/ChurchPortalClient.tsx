@@ -501,7 +501,9 @@ export function ChurchPortalClient({
       : null;
   const latestAttendanceCount = latestDate
     ? attendance.filter(
-        (a) => a.serviceDate === latestDate && a.status === "PRESENT"
+        (a) =>
+          a.serviceDate === latestDate &&
+          (a.status === "PRESENT" || a.status === "LATE")
       ).length
     : 0;
 

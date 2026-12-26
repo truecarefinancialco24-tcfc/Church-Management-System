@@ -7,7 +7,7 @@ import { AttendanceItem } from "./types";
 interface QrScannerModalProps {
   churchSlug: string;
   serviceDate: string;
-  serviceType: "SUNDAY" | "YOUTH" | "KIDS" | "LIFE_GROUP";
+  serviceType: string;
   onCheckedIn: (record: AttendanceItem, memberName: string) => void;
   onClose: () => void;
 }

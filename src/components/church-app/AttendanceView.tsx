@@ -6,6 +6,7 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Download,
   Loader2,
   QrCode,
@@ -34,10 +35,16 @@ interface AttendanceViewProps {
 
 const SERVICE_TYPES = [
   { key: "SUNDAY", label: "Sunday" },
+  { key: "MIDWEEK", label: "Midweek" },
+  { key: "LIFE_GROUP", label: "Life Group" },
+  { key: "WOMEN", label: "Women's" },
+  { key: "MEN", label: "Men's" },
   { key: "YOUTH", label: "Youth" },
   { key: "KIDS", label: "Kids" },
-  { key: "LIFE_GROUP", label: "Life Group" },
+  { key: "PRAYER", label: "Prayer" },
 ] as const;
+
+type ServiceTypeKey = (typeof SERVICE_TYPES)[number]["key"];
 
 function shiftDate(iso: string, deltaDays: number) {
   const d = new Date(`${iso}T12:00:00Z`);
@@ -70,9 +77,7 @@ export function AttendanceView({
       : new Date().toISOString().slice(0, 10);
 
   const [selectedDate, setSelectedDate] = useState(latestDate);
-  const [serviceType, setServiceType] = useState<"SUNDAY" | "YOUTH" | "KIDS" | "LIFE_GROUP">(
-    "SUNDAY"
-  );
+  const [serviceType, setServiceType] = useState<ServiceTypeKey>("SUNDAY");
   const [search, setSearch] = useState("");
   const [savingId, setSavingId] = useState<string | null>(null);
   const [showScanner, setShowScanner] = useState(false);
@@ -118,7 +123,11 @@ export function AttendanceView({
         m.qrToken,
         selectedDate,
         serviceType,
-        statusMap.get(m.id) === "PRESENT" ? "PRESENT" : "ABSENT",
+        statusMap.get(m.id) === "PRESENT"
+          ? "PRESENT"
+          : statusMap.get(m.id) === "LATE"
+            ? "LATE"
+            : "ABSENT",
       ])
     );
   }
@@ -131,24 +140,36 @@ export function AttendanceView({
     }
   }
 
-  const presentMembers = members.filter((m) => statusMap.get(m.id) === "PRESENT");
+  const approvedMembers = members.filter(
+    (m) => m.memberStatus !== "PENDING_APPROVAL"
+  );
+  const presentMembers = approvedMembers.filter(
+    (m) => statusMap.get(m.id) === "PRESENT"
+  );
+  const lateMembers = approvedMembers.filter(
+    (m) => statusMap.get(m.id) === "LATE"
+  );
+  const attendedMembers = [...presentMembers, ...lateMembers];
   const totalPresent = presentMembers.length;
-  const adultsPresent = presentMembers.filter((m) => m.ageGroup === "ADULT").length;
-  const youthPresent = presentMembers.filter((m) => m.ageGroup === "YOUTH").length;
-  const kidsPresent = presentMembers.filter((m) => m.ageGroup === "KIDS").length;
+  const totalLate = lateMembers.length;
+  const totalAbsent = Math.max(0, approvedMembers.length - attendedMembers.length);
+  const adultsPresent = attendedMembers.filter(
+    (m) => m.ageGroup === "ADULT" || m.ageGroup === "YOUNG_PRO"
+  ).length;
+  const youthPresent = attendedMembers.filter((m) => m.ageGroup === "YOUTH").length;
+  const kidsPresent = attendedMembers.filter((m) => m.ageGroup === "KIDS").length;
 
-  const filteredMembers = members.filter((m) => {
+  const filteredMembers = approvedMembers.filter((m) => {
     const q = search.toLowerCase().trim();
     if (!q) return true;
     return m.fullName.toLowerCase().includes(q);
   });
 
-  async function toggleStatus(member: MemberItem) {
+  async function setMemberStatus(
+    member: MemberItem,
+    nextStatus: "PRESENT" | "LATE" | "ABSENT"
+  ) {
     if (!canManage) return;
-    const current = statusMap.get(member.id);
-    const nextStatus: "PRESENT" | "ABSENT" =
-      current === "PRESENT" ? "ABSENT" : "PRESENT";
-
     setSavingId(member.id);
     try {
       const res = await fetch(`/api/churches/${churchSlug}/attendance`, {
@@ -384,38 +405,48 @@ export function AttendanceView({
         ))}
       </div>
 
-      {/* 4 Breakdown KPI Cards (Total Gold, Adults Blue, Youth Purple, Kids Orange) */}
-      <div className="grid grid-cols-2 gap-3">
-        <div className="rounded-2xl bg-gradient-to-br from-[#a67628] to-[#7c561a] p-3.5 text-white">
-          <div className="flex items-center justify-between text-xs text-amber-100">
-            <span>Total Present</span>
-            <Users className="h-4 w-4" />
+      {/* Attendance Status KPIs: Present, Late, Absent + Age Breakdown */}
+      <div className="grid grid-cols-3 gap-2.5">
+        <div className="rounded-2xl bg-gradient-to-br from-[#128a53] to-[#0b6139] p-3 text-white">
+          <div className="flex items-center justify-between text-[11px] text-emerald-100">
+            <span>Present</span>
+            <Users className="h-3.5 w-3.5" />
           </div>
-          <p className="mt-1.5 text-2xl font-extrabold">{totalPresent}</p>
+          <p className="mt-1 text-2xl font-extrabold">{totalPresent}</p>
         </div>
 
-        <div className="rounded-2xl bg-gradient-to-br from-[#2354a8] to-[#1a3e7d] p-3.5 text-white">
-          <div className="flex items-center justify-between text-xs text-blue-100">
-            <span>Adults</span>
-            <User className="h-4 w-4" />
+        <div className="rounded-2xl bg-gradient-to-br from-[#b47d2a] to-[#845919] p-3 text-white">
+          <div className="flex items-center justify-between text-[11px] text-amber-100">
+            <span>Late</span>
+            <Clock className="h-3.5 w-3.5" />
           </div>
-          <p className="mt-1.5 text-2xl font-extrabold">{adultsPresent}</p>
+          <p className="mt-1 text-2xl font-extrabold">{totalLate}</p>
         </div>
 
-        <div className="rounded-2xl bg-gradient-to-br from-[#6d329e] to-[#4f2275] p-3.5 text-white">
-          <div className="flex items-center justify-between text-xs text-purple-100">
-            <span>Youth</span>
-            <Sparkles className="h-4 w-4" />
+        <div className="rounded-2xl bg-gradient-to-br from-[#b43043] to-[#7d1e2c] p-3 text-white">
+          <div className="flex items-center justify-between text-[11px] text-rose-100">
+            <span>Absent</span>
+            <X className="h-3.5 w-3.5" />
           </div>
-          <p className="mt-1.5 text-2xl font-extrabold">{youthPresent}</p>
+          <p className="mt-1 text-2xl font-extrabold">{totalAbsent}</p>
         </div>
+      </div>
 
-        <div className="rounded-2xl bg-gradient-to-br from-[#c96a21] to-[#964d16] p-3.5 text-white">
-          <div className="flex items-center justify-between text-xs text-orange-100">
-            <span>Kids</span>
-            <Baby className="h-4 w-4" />
-          </div>
-          <p className="mt-1.5 text-2xl font-extrabold">{kidsPresent}</p>
+      <div className="grid grid-cols-3 gap-2 text-center text-[11px]">
+        <div className="rounded-xl border border-white/10 bg-[#141821] px-2.5 py-2">
+          <span className="flex items-center justify-center gap-1 text-blue-300">
+            <User className="h-3 w-3" /> Adults: <strong>{adultsPresent}</strong>
+          </span>
+        </div>
+        <div className="rounded-xl border border-white/10 bg-[#141821] px-2.5 py-2">
+          <span className="flex items-center justify-center gap-1 text-purple-300">
+            <Sparkles className="h-3 w-3" /> Youth: <strong>{youthPresent}</strong>
+          </span>
+        </div>
+        <div className="rounded-xl border border-white/10 bg-[#141821] px-2.5 py-2">
+          <span className="flex items-center justify-center gap-1 text-orange-300">
+            <Baby className="h-3 w-3" /> Kids: <strong>{kidsPresent}</strong>
+          </span>
         </div>
       </div>
 
@@ -433,30 +464,57 @@ export function AttendanceView({
 
       <div className="space-y-2">
         {filteredMembers.map((m) => {
-          const st = statusMap.get(m.id);
-          const isPresent = st === "PRESENT";
+          const st = statusMap.get(m.id) || "ABSENT";
+          const busy = savingId === m.id;
           return (
             <div
               key={m.id}
-              className="flex items-center justify-between rounded-2xl border border-white/10 bg-[#141821] px-4 py-3"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/10 bg-[#141821] px-3.5 py-3"
             >
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-bold text-white">{m.fullName}</p>
-                <p className="text-[11px] text-slate-400">
+                <p className="truncate text-[11px] text-slate-400">
                   {m.ageGroup} {m.lifeGroups[0] ? `• ${m.lifeGroups[0].name}` : ""}
                 </p>
               </div>
-              <button
-                disabled={!canManage || savingId === m.id}
-                onClick={() => toggleStatus(m)}
-                className={`min-w-[82px] rounded-xl px-3.5 py-1.5 text-xs font-extrabold transition ${
-                  isPresent
-                    ? "bg-emerald-500 text-[#090b10]"
-                    : "bg-rose-500/85 text-white hover:bg-rose-500"
-                } disabled:opacity-60`}
-              >
-                {savingId === m.id ? "..." : isPresent ? "Present" : "Absent"}
-              </button>
+              <div className="flex shrink-0 items-center gap-1">
+                {(
+                  [
+                    {
+                      id: "PRESENT" as const,
+                      label: "Present",
+                      active: "bg-emerald-500 text-[#090b10]",
+                    },
+                    {
+                      id: "LATE" as const,
+                      label: "Late",
+                      active: "bg-amber-400 text-[#090b10]",
+                    },
+                    {
+                      id: "ABSENT" as const,
+                      label: "Absent",
+                      active: "bg-rose-500 text-white",
+                    },
+                  ] as const
+                ).map((btn) => {
+                  const selected = st === btn.id;
+                  return (
+                    <button
+                      key={btn.id}
+                      type="button"
+                      disabled={!canManage || busy}
+                      onClick={() => setMemberStatus(m, btn.id)}
+                      className={`rounded-xl px-2.5 py-1.5 text-[11px] font-extrabold transition ${
+                        selected
+                          ? btn.active
+                          : "border border-white/10 bg-[#0b0e15] text-slate-400 hover:text-white"
+                      } disabled:opacity-60`}
+                    >
+                      {btn.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           );
         })}

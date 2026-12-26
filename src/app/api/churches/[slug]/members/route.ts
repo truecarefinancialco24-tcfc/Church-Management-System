@@ -72,6 +72,8 @@ const updateMemberSchema = z.object({
   address: z.string().trim().max(200).nullable().optional(),
   familyName: z.string().trim().max(100).nullable().optional(),
   discipleshipStage: z.number().int().min(1).max(5).optional(),
+  discipleshipHealth: z.enum(["GROWING", "STAGNANT", "STOPPED"]).optional(),
+  discipleshipNotes: z.string().trim().max(500).nullable().optional(),
   followUpStatus: z.enum(["PENDING", "CONTACTED", "FOLLOWED_UP"]).optional(),
   followUpNotes: z.string().trim().max(500).nullable().optional(),
   canTrackAttendance: z.boolean().optional(),
@@ -442,6 +444,12 @@ export async function PATCH(
           : {}),
         ...(parsed.data.discipleshipStage !== undefined
           ? { discipleshipStage: parsed.data.discipleshipStage }
+          : {}),
+        ...(parsed.data.discipleshipHealth !== undefined
+          ? { discipleshipHealth: parsed.data.discipleshipHealth }
+          : {}),
+        ...(parsed.data.discipleshipNotes !== undefined
+          ? { discipleshipNotes: parsed.data.discipleshipNotes || null }
           : {}),
         ...(parsed.data.followUpStatus !== undefined
           ? {

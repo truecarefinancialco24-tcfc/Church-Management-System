@@ -12,7 +12,18 @@ import { getPlan } from "@/lib/plans";
 const scanSchema = z.object({
   qrPayload: z.string().trim().min(3, "Invalid QR code"),
   serviceDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD"),
-  serviceType: z.enum(["SUNDAY", "YOUTH", "KIDS", "LIFE_GROUP"]).default("SUNDAY"),
+  serviceType: z
+    .enum([
+      "SUNDAY",
+      "MIDWEEK",
+      "YOUTH",
+      "KIDS",
+      "WOMEN",
+      "MEN",
+      "PRAYER",
+      "LIFE_GROUP",
+    ])
+    .default("SUNDAY"),
 });
 
 export async function POST(

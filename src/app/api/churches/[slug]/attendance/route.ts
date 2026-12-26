@@ -11,8 +11,19 @@ import {
 const recordSchema = z.object({
   membershipId: z.string().min(1),
   serviceDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD format"),
-  serviceType: z.enum(["SUNDAY", "YOUTH", "KIDS", "LIFE_GROUP"]).default("SUNDAY"),
-  status: z.enum(["PRESENT", "ABSENT"]),
+  serviceType: z
+    .enum([
+      "SUNDAY",
+      "MIDWEEK",
+      "YOUTH",
+      "KIDS",
+      "WOMEN",
+      "MEN",
+      "PRAYER",
+      "LIFE_GROUP",
+    ])
+    .default("SUNDAY"),
+  status: z.enum(["PRESENT", "LATE", "ABSENT"]),
 });
 
 export async function GET(
