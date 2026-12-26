@@ -38,26 +38,123 @@ interface IncomingCallOverlayProps {
   }) => void;
 }
 
-/** Synthesizes a clean Messenger-style dual-tone phone chime with Web Audio API (no external MP3!) */
-function playRingPulse(ctx: AudioContext) {
+/** Shared global AudioContext unlocked on the very first tap anywhere in the app */
+let sharedAudioCtx: AudioContext | null = null;
+
+function getOrCreateAudioCtx(): AudioContext | null {
+  if (typeof window === "undefined") return null;
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext })
+      .webkitAudioContext;
+  if (!AudioCtx) return null;
+  if (!sharedAudioCtx) {
+    sharedAudioCtx = new AudioCtx();
+  }
+  return sharedAudioCtx;
+}
+
+export function unlockRingtoneAudio(): boolean {
+  const ctx = getOrCreateAudioCtx();
+  if (!ctx) return false;
+  try {
+    if (ctx.state === "suspended") {
+      ctx.resume().catch(() => {});
+    }
+    // Play a silent 1-sample buffer to satisfy iOS Safari / Android Chrome gesture unlock
+    const buffer = ctx.createBuffer(1, 1, 22050);
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(ctx.destination);
+    source.start(0);
+    return ctx.state === "running";
+  } catch {
+    return false;
+  }
+}
+
+/** Bright, loud Messenger-style phone ringtone melody audible clearly on mobile speakers */
+export function playLoudIncomingRingtone(): boolean {
+  const ctx = getOrCreateAudioCtx();
+  if (!ctx) return false;
+  try {
+    if (ctx.state === "suspended") {
+      ctx.resume().catch(() => {});
+    }
+    if (ctx.state !== "running") return false;
+
+    const now = ctx.currentTime;
+    // Crisp 4-note ascending phone chime (A5 -> C#6 -> E6 -> A6) with triangle + sine richness
+    const melody = [
+      { freq: 880, offset: 0.0, dur: 0.16 },
+      { freq: 1108.73, offset: 0.16, dur: 0.16 },
+      { freq: 1318.51, offset: 0.32, dur: 0.16 },
+      { freq: 1760, offset: 0.48, dur: 0.32 },
+    ];
+
+    for (const note of melody) {
+      const osc = ctx.createOscillator();
+      const harm = ctx.createOscillator();
+      const gain = ctx.createGain();
+
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(note.freq, now + note.offset);
+
+      harm.type = "sine";
+      harm.frequency.setValueAtTime(note.freq * 0.5, now + note.offset);
+
+      gain.gain.setValueAtTime(0.001, now + note.offset);
+      gain.gain.linearRampToValueAtTime(0.55, now + note.offset + 0.02);
+      gain.gain.exponentialRampToValueAtTime(
+        0.001,
+        now + note.offset + note.dur
+      );
+
+      osc.connect(gain);
+      harm.connect(gain);
+      gain.connect(ctx.destination);
+
+      osc.start(now + note.offset);
+      harm.start(now + note.offset);
+      osc.stop(now + note.offset + note.dur + 0.02);
+      harm.stop(now + note.offset + note.dur + 0.02);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Subtle outgoing "ringing..." phone ringback tone heard by the caller */
+function playOutgoingRingback() {
+  const ctx = getOrCreateAudioCtx();
+  if (!ctx || ctx.state !== "running") return;
   try {
     const now = ctx.currentTime;
-    const notes = [659.25, 880]; // E5 -> A5 pleasant chime
-    notes.forEach((freq, idx) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(freq, now + idx * 0.18);
-      gain.gain.setValueAtTime(0.001, now + idx * 0.18);
-      gain.gain.exponentialRampToValueAtTime(0.18, now + idx * 0.18 + 0.03);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.18 + 0.35);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now + idx * 0.18);
-      osc.stop(now + idx * 0.18 + 0.38);
-    });
+    const osc1 = ctx.createOscillator();
+    const osc2 = ctx.createOscillator();
+    const gain = ctx.createGain();
+
+    osc1.type = "sine";
+    osc1.frequency.setValueAtTime(440, now);
+    osc2.type = "sine";
+    osc2.frequency.setValueAtTime(480, now);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.18, now + 0.05);
+    gain.gain.setValueAtTime(0.18, now + 0.85);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.95);
+
+    osc1.connect(gain);
+    osc2.connect(gain);
+    gain.connect(ctx.destination);
+
+    osc1.start(now);
+    osc2.start(now);
+    osc1.stop(now + 0.98);
+    osc2.stop(now + 0.98);
   } catch {
-    // Ignore autoplay restrictions before first tap
+    // ignore
   }
 }
 
@@ -74,10 +171,30 @@ export function IncomingCallOverlay({
   const [dismissedIds, setDismissedIds] = useState<Set<string>>(new Set());
   const [statusToast, setStatusToast] = useState<string | null>(null);
   const [answering, setAnswering] = useState(false);
+  const [soundBlocked, setSoundBlocked] = useState(false);
+  const unlockedOnceRef = useRef(false);
 
-  const audioCtxRef = useRef<AudioContext | null>(null);
+  // Unlock AudioContext on the VERY FIRST tap/touch anywhere in the app so incoming calls ALWAYS ring out loud!
+  useEffect(() => {
+    if (!enabled || typeof window === "undefined") return;
+    const handleGesture = () => {
+      const ok = unlockRingtoneAudio();
+      if (ok) {
+        unlockedOnceRef.current = true;
+        setSoundBlocked(false);
+      }
+    };
+    window.addEventListener("pointerdown", handleGesture, { passive: true });
+    window.addEventListener("touchstart", handleGesture, { passive: true });
+    window.addEventListener("click", handleGesture, { passive: true });
+    return () => {
+      window.removeEventListener("pointerdown", handleGesture);
+      window.removeEventListener("touchstart", handleGesture);
+      window.removeEventListener("click", handleGesture);
+    };
+  }, [enabled]);
 
-  // Poll /api/churches/[slug]/calls every 3s for incoming rings & outgoing call answers
+  // Poll /api/churches/[slug]/calls every 2.5s for incoming rings & outgoing call answers
   useEffect(() => {
     if (!enabled) return;
 
@@ -98,11 +215,10 @@ export function IncomingCallOverlay({
           setIncomingCall(null);
         }
 
-        // Update outgoing call state when receiver Answers or Declines
         if (outgoingCall && data.outgoingCall?.id === outgoingCall.id) {
           const srvStatus = data.outgoingCall.status;
           if (srvStatus === "ACCEPTED") {
-            setStatusToast(`${outgoingCall.calleeName} joined the call!`);
+            setStatusToast(`${outgoingCall.calleeName} answered the call!`);
             setTimeout(() => setStatusToast(null), 3500);
             onOutgoingCallChange(null);
           } else if (srvStatus === "DECLINED") {
@@ -119,49 +235,34 @@ export function IncomingCallOverlay({
     }
 
     poll();
-    const timer = setInterval(poll, 3000);
+    const timer = setInterval(poll, 2500);
     return () => {
       cancelled = true;
       clearInterval(timer);
     };
   }, [churchSlug, enabled, dismissedIds, outgoingCall, onOutgoingCallChange]);
 
-  // Play repeating ringtone + phone vibration whenever an incoming call is ringing!
+  // Play loud repeating ringtone + vibration on RECEIVER'S phone when an incoming call arrives!
   useEffect(() => {
-    if (!incomingCall) return;
-
-    const AudioCtx =
-      typeof window !== "undefined"
-        ? window.AudioContext ||
-          (window as unknown as { webkitAudioContext?: typeof AudioContext })
-            .webkitAudioContext
-        : undefined;
+    if (!incomingCall) {
+      setSoundBlocked(false);
+      return;
+    }
 
     const ringOnce = () => {
       if (typeof navigator !== "undefined" && "vibrate" in navigator) {
         try {
-          navigator.vibrate([350, 200, 350]);
+          navigator.vibrate([500, 200, 500, 200, 500]);
         } catch {
           // ignore
         }
       }
-      if (AudioCtx) {
-        try {
-          if (!audioCtxRef.current) {
-            audioCtxRef.current = new AudioCtx();
-          }
-          if (audioCtxRef.current.state === "suspended") {
-            audioCtxRef.current.resume().catch(() => {});
-          }
-          playRingPulse(audioCtxRef.current);
-        } catch {
-          // ignore
-        }
-      }
+      const played = playLoudIncomingRingtone();
+      setSoundBlocked(!played);
     };
 
     ringOnce();
-    const ringTimer = setInterval(ringOnce, 2200);
+    const ringTimer = setInterval(ringOnce, 1800);
     return () => {
       clearInterval(ringTimer);
       if (typeof navigator !== "undefined" && "vibrate" in navigator) {
@@ -173,6 +274,15 @@ export function IncomingCallOverlay({
       }
     };
   }, [incomingCall]);
+
+  // Play outgoing ringback tone on CALLER'S phone while waiting for the other person to answer!
+  useEffect(() => {
+    if (!outgoingCall) return;
+    unlockRingtoneAudio();
+    playOutgoingRingback();
+    const timer = setInterval(playOutgoingRingback, 2600);
+    return () => clearInterval(timer);
+  }, [outgoingCall]);
 
   async function handleRespond(status: "ACCEPTED" | "DECLINED") {
     if (!incomingCall) return;
@@ -256,7 +366,7 @@ export function IncomingCallOverlay({
       {/* FULL-SCREEN MESSENGER-STYLE INCOMING VIDEO / AUDIO CALL OVERLAY */}
       {incomingCall && (
         <div className="fixed inset-0 z-[90] flex items-center justify-center bg-[#06080d]/95 p-6 backdrop-blur-lg">
-          <div className="w-full max-w-sm rounded-3xl border border-[#e5b454]/40 bg-gradient-to-b from-[#1a1f2e] to-[#10141e] p-7 text-center shadow-2xl space-y-6">
+          <div className="w-full max-w-sm rounded-3xl border border-[#e5b454]/40 bg-gradient-to-b from-[#1a1f2e] to-[#10141e] p-7 text-center shadow-2xl space-y-5">
             <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-3.5 py-1 text-[11px] font-extrabold uppercase tracking-wider text-emerald-300">
               <PhoneIncoming className="h-3.5 w-3.5 animate-bounce" />
               {incomingCall.callType === "AUDIO"
@@ -289,6 +399,20 @@ export function IncomingCallOverlay({
                   ? "Calling you personally..."
                   : `Group Call: ${incomingCall.roomTitle}`}
               </p>
+
+              {soundBlocked && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    unlockRingtoneAudio();
+                    if (playLoudIncomingRingtone()) setSoundBlocked(false);
+                  }}
+                  className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-[#e5b454]/50 bg-[#e5b454]/15 px-3.5 py-1.5 text-[11px] font-extrabold text-[#e5b454]"
+                >
+                  <Volume2 className="h-3.5 w-3.5" />
+                  Tap to Enable Ringtone Sound
+                </button>
+              )}
             </div>
 
             <div className="grid grid-cols-2 gap-3 pt-2">

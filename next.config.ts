@@ -9,9 +9,9 @@ const securityHeaders = [
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   {
     key: "Permissions-Policy",
-    // Allow camera, microphone, screen-share & autoplay for QR Scanner + High-Signal Video Calls
+    // Allow camera, microphone, speaker, screen-wake-lock, picture-in-picture, screen-share & autoplay for Video Calls & QR Scanner
     value:
-      'camera=(self "https://sfu.mirotalk.com" "https://p2p.mirotalk.com" "https://vdo.ninja"), microphone=(self "https://sfu.mirotalk.com" "https://p2p.mirotalk.com" "https://vdo.ninja"), display-capture=(self "https://sfu.mirotalk.com" "https://vdo.ninja"), autoplay=(self "https://sfu.mirotalk.com" "https://vdo.ninja"), fullscreen=*, geolocation=()',
+      'camera=(self "https://sfu.mirotalk.com" "https://p2p.mirotalk.com" "https://vdo.ninja"), microphone=(self "https://sfu.mirotalk.com" "https://p2p.mirotalk.com" "https://vdo.ninja"), display-capture=(self "https://sfu.mirotalk.com" "https://p2p.mirotalk.com" "https://vdo.ninja"), screen-wake-lock=(self "https://sfu.mirotalk.com" "https://p2p.mirotalk.com" "https://vdo.ninja"), speaker-selection=(self "https://sfu.mirotalk.com" "https://p2p.mirotalk.com" "https://vdo.ninja"), autoplay=(self "https://sfu.mirotalk.com" "https://p2p.mirotalk.com" "https://vdo.ninja"), picture-in-picture=(self "https://sfu.mirotalk.com" "https://p2p.mirotalk.com" "https://vdo.ninja"), fullscreen=*, geolocation=()',
   },
 ];
 

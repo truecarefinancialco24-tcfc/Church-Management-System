@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import {
   ArrowLeft,
+  Bell,
   Check,
   Copy,
   ExternalLink,
@@ -19,6 +20,10 @@ import {
   X,
 } from "lucide-react";
 import { formatDateTime } from "@/lib/format";
+import {
+  playLoudIncomingRingtone,
+  unlockRingtoneAudio,
+} from "./IncomingCallOverlay";
 import { VideoMeetingItem } from "./types";
 
 interface VideoCallsViewProps {
@@ -60,15 +65,17 @@ function buildVideoCallUrl(params: {
   const safeName = encodeURIComponent(params.userName || "Church Member");
 
   if (params.engine === "LOW_DATA") {
-    // VDO.Ninja Low-Bitrate Adaptive Mode (engineered to stay crystal clear on weak PH 4G/LTE)
-    const videoParam = params.audioOnly ? "&novideo" : "&quality=1&bitrate=450";
-    return `https://vdo.ninja/?room=${safeRoom}&label=${safeName}${videoParam}&autostart&cleanoutput`;
+    // VDO.Ninja Low-Bitrate Adaptive Mode — full mic/camera/speaker/chat controls enabled (no cleanoutput!)
+    const videoParam = params.audioOnly
+      ? "&novideo&audiobitrate=64"
+      : "&quality=1&bitrate=500&audiobitrate=64";
+    return `https://vdo.ninja/?room=${safeRoom}&label=${safeName}${videoParam}&autostart&showlist`;
   }
 
-  // MiroTalk Cloud SFU (Mediasoup SFU — 1 upload stream per phone for strong multi-person HD)
+  // MiroTalk Cloud SFU with full voice, video, raise-hand & live interaction notifications enabled (notify=1)
   return `https://sfu.mirotalk.com/join/${safeRoom}?name=${safeName}&audio=1&video=${
     params.audioOnly ? "0" : "1"
-  }&notify=0`;
+  }&notify=1`;
 }
 
 export function VideoCallsView({
@@ -326,15 +333,31 @@ export function VideoCallsView({
           </div>
         )}
 
-        {/* Embedded Video Room Frame */}
+        {/* Mobile Audio Tip + Full-Screen Native Browser Button */}
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#e5b454]/30 bg-[#1a160f] px-3.5 py-2.5 text-[11px] text-amber-100">
+          <span>
+            🔊 <strong>Audio &amp; Raise Hand Tip:</strong> Allow Mic/Camera when prompted. If phone audio feels low inside the app frame, tap <strong>Open Full-Screen Call</strong> for native speaker &amp; hand-wave controls!
+          </span>
+          <a
+            href={callUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-[#e5b454] px-3 py-1.5 text-[11px] font-extrabold text-[#090b10] hover:brightness-110"
+          >
+            <ExternalLink className="h-3.5 w-3.5" />
+            Open Full-Screen Call
+          </a>
+        </div>
+
+        {/* Embedded Video Room Frame (Full Permissions: Mic, Camera, Audio, WakeLock & Hand Wave!) */}
         <div className="overflow-hidden rounded-3xl border border-white/15 bg-black shadow-2xl">
           <iframe
             key={callUrl}
             src={callUrl}
             title={activeCall.title}
-            allow="camera; microphone; display-capture; fullscreen; clipboard-read; clipboard-write; autoplay"
+            allow="camera; microphone; display-capture; fullscreen; autoplay; screen-wake-lock; speaker-selection; picture-in-picture; clipboard-read; clipboard-write"
             allowFullScreen
-            className="h-[68vh] min-h-[420px] w-full border-0"
+            className="h-[72vh] min-h-[460px] w-full border-0"
           />
         </div>
       </div>
@@ -359,16 +382,37 @@ export function VideoCallsView({
           </p>
         </div>
 
-        <button
-          onClick={() => {
-            setErrorMsg(null);
-            setShowCreate(true);
-          }}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#f0c76e] to-[#d49a35] px-4 py-2 text-xs font-extrabold text-[#090b10] shadow-md hover:brightness-110"
-        >
-          <Plus className="h-4 w-4" />
-          New Video Room
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              unlockRingtoneAudio();
+              playLoudIncomingRingtone();
+              if (typeof navigator !== "undefined" && "vibrate" in navigator) {
+                try {
+                  navigator.vibrate([300, 150, 300]);
+                } catch {
+                  // ignore
+                }
+              }
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-[#141821] px-3 py-2 text-xs font-bold text-slate-200 hover:border-[#e5b454] hover:text-[#e5b454]"
+            title="Test & unlock incoming call ringtone on this phone"
+          >
+            <Bell className="h-3.5 w-3.5 text-[#e5b454]" />
+            Test Ring
+          </button>
+          <button
+            onClick={() => {
+              setErrorMsg(null);
+              setShowCreate(true);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#f0c76e] to-[#d49a35] px-4 py-2 text-xs font-extrabold text-[#090b10] shadow-md hover:brightness-110"
+          >
+            <Plus className="h-4 w-4" />
+            New Video Room
+          </button>
+        </div>
       </div>
 
       {/* Signal Technology Info Card */}
