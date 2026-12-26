@@ -105,14 +105,11 @@ function AuthFormInner() {
       .catch(() => {});
   }, []);
 
-  const hasValidOptionalEmail =
-    email.trim().length > 3 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
-
   // Determine whether signup requires a 6-digit OTP verification step first
+  // Strictly follows the user's chosen OTP channel (Email or Phone)
   const signupNeedsOtp =
     (signupMethod === "EMAIL" && caps.emailConfigured) ||
-    (signupMethod === "PHONE" &&
-      (caps.smsConfigured || (hasValidOptionalEmail && caps.emailConfigured)));
+    (signupMethod === "PHONE" && caps.smsConfigured);
 
   async function handleLoginSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -205,13 +202,8 @@ function AuthFormInner() {
       return;
     }
 
-    // Decide which channel sends the 6-digit verification OTP
-    const channel: "EMAIL" | "PHONE" =
-      signupMethod === "EMAIL"
-        ? "EMAIL"
-        : caps.smsConfigured
-          ? "PHONE"
-          : "EMAIL";
+    // Send 6-digit verification OTP strictly via the user's chosen channel
+    const channel: "EMAIL" | "PHONE" = signupMethod;
 
     setLoading(true);
     try {
@@ -682,10 +674,60 @@ function AuthFormInner() {
               </form>
             ) : (
               <form onSubmit={handleRegisterStepOne} className="space-y-3.5">
-                {/* Sign-Up Verification Channel Selector */}
-                <div>
-                  <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    Choose Sign-Up &amp; Verification Method
+                <input
+                  type="text"
+                  required
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  placeholder="Full Name * (e.g., Juan Dela Cruz)"
+                  className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-4 py-3 text-sm text-white placeholder:text-slate-500 outline-none focus:border-[#e5b454]"
+                />
+
+                {/* Always show BOTH Email and Mobile Number */}
+                <div className="relative">
+                  <Mail
+                    className={`pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 ${
+                      signupMethod === "EMAIL" ? "text-[#e5b454]" : "text-slate-500"
+                    }`}
+                  />
+                  <input
+                    type="email"
+                    required={signupMethod === "EMAIL"}
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder={
+                      signupMethod === "EMAIL"
+                        ? "Email address * (for OTP verification)"
+                        : "Email address (Optional)"
+                    }
+                    className="w-full rounded-xl border border-white/10 bg-[#0b0e15] py-3 pl-10 pr-4 text-sm text-white placeholder:text-slate-500 outline-none focus:border-[#e5b454]"
+                  />
+                </div>
+
+                <div className="relative">
+                  <Phone
+                    className={`pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 ${
+                      signupMethod === "PHONE" ? "text-[#e5b454]" : "text-slate-500"
+                    }`}
+                  />
+                  <input
+                    type="tel"
+                    required={signupMethod === "PHONE"}
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder={
+                      signupMethod === "PHONE"
+                        ? "Mobile Number * (09XX-XXX-XXXX — for SMS OTP)"
+                        : "Mobile Number (Optional — for OTP & verification)"
+                    }
+                    className="w-full rounded-xl border border-white/10 bg-[#0b0e15] py-3 pl-10 pr-4 text-sm text-white placeholder:text-slate-500 outline-none focus:border-[#e5b454]"
+                  />
+                </div>
+
+                {/* OTP Verification Channel Choice (Email OR Phone Number) */}
+                <div className="rounded-2xl border border-white/10 bg-[#0b0e15] p-3 space-y-2">
+                  <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                    Send 6-Digit Verification OTP To:
                   </p>
                   <div className="grid grid-cols-2 gap-2">
                     <button
@@ -695,14 +737,14 @@ function AuthFormInner() {
                         setError(null);
                         setNotice(null);
                       }}
-                      className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-extrabold transition ${
+                      className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-extrabold transition ${
                         signupMethod === "EMAIL"
                           ? "border-[#e5b454] bg-[#e5b454]/15 text-[#e5b454]"
-                          : "border-white/10 bg-[#0b0e15] text-slate-400 hover:text-white"
+                          : "border-white/10 bg-[#141821] text-slate-400 hover:text-white"
                       }`}
                     >
                       <Mail className="h-3.5 w-3.5" />
-                      Email
+                      Email OTP
                     </button>
                     <button
                       type="button"
@@ -711,90 +753,31 @@ function AuthFormInner() {
                         setError(null);
                         setNotice(null);
                       }}
-                      className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-extrabold transition ${
+                      className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-extrabold transition ${
                         signupMethod === "PHONE"
                           ? "border-[#e5b454] bg-[#e5b454]/15 text-[#e5b454]"
-                          : "border-white/10 bg-[#0b0e15] text-slate-400 hover:text-white"
+                          : "border-white/10 bg-[#141821] text-slate-400 hover:text-white"
                       }`}
                     >
                       <Phone className="h-3.5 w-3.5" />
-                      Phone Number
+                      Phone SMS OTP
                     </button>
                   </div>
+
+                  {signupMethod === "PHONE" && !caps.smsConfigured && (
+                    <p className="text-[11px] leading-relaxed text-amber-200/90">
+                      Android SMS Gateway is not connected yet — you can{" "}
+                      <button
+                        type="button"
+                        onClick={() => setSignupMethod("EMAIL")}
+                        className="font-bold text-[#e5b454] underline"
+                      >
+                        verify via Email OTP
+                      </button>{" "}
+                      now, or create your Phone account directly below.
+                    </p>
+                  )}
                 </div>
-
-                <input
-                  type="text"
-                  required
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  placeholder="Full Name (e.g., Juan Dela Cruz)"
-                  className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-4 py-3 text-sm text-white placeholder:text-slate-500 outline-none focus:border-[#e5b454]"
-                />
-
-                {signupMethod === "EMAIL" ? (
-                  <>
-                    <div className="relative">
-                      <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#e5b454]" />
-                      <input
-                        type="email"
-                        required
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        placeholder="Email address * (for 6-digit verification)"
-                        className="w-full rounded-xl border border-white/10 bg-[#0b0e15] py-3 pl-10 pr-4 text-sm text-white placeholder:text-slate-500 outline-none focus:border-[#e5b454]"
-                      />
-                    </div>
-                    <div className="relative">
-                      <Phone className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
-                      <input
-                        type="tel"
-                        value={phone}
-                        onChange={(e) => setPhone(e.target.value)}
-                        placeholder="Mobile Number (Optional — e.g., 09XX-XXX-XXXX)"
-                        className="w-full rounded-xl border border-white/10 bg-[#0b0e15] py-3 pl-10 pr-4 text-sm text-white placeholder:text-slate-500 outline-none focus:border-[#e5b454]"
-                      />
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <div className="relative">
-                      <Phone className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#e5b454]" />
-                      <input
-                        type="tel"
-                        required
-                        value={phone}
-                        onChange={(e) => setPhone(e.target.value)}
-                        placeholder="Mobile Number * (e.g., 0936-730-1620)"
-                        className="w-full rounded-xl border border-white/10 bg-[#0b0e15] py-3 pl-10 pr-4 text-sm text-white placeholder:text-slate-500 outline-none focus:border-[#e5b454]"
-                      />
-                    </div>
-                    <div className="relative">
-                      <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
-                      <input
-                        type="email"
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        placeholder="Email address (Optional)"
-                        className="w-full rounded-xl border border-white/10 bg-[#0b0e15] py-3 pl-10 pr-4 text-sm text-white placeholder:text-slate-500 outline-none focus:border-[#e5b454]"
-                      />
-                    </div>
-
-                    {!caps.smsConfigured && (
-                      <div className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200/90">
-                        {hasValidOptionalEmail && caps.emailConfigured ? (
-                          <span>
-                            SMS Gateway is pending setup — we&apos;ll verify your account using a 6-digit code sent to your Email, and you can sign in with your Phone Number!
-                          </span>
-                        ) : (
-                          <span>
-                            SMS OTP Gateway is not connected yet. You can still create your Phone-login account right away (or add your Email above to verify via Email OTP).
-                          </span>
-                        )}
-                      </div>
-                    )}
-                  </>
-                )}
 
                 {churchSlugParam && (
                   <select
@@ -840,9 +823,9 @@ function AuthFormInner() {
                 >
                   {loading && <Loader2 className="h-4 w-4 animate-spin" />}
                   {signupNeedsOtp
-                    ? signupMethod === "PHONE" && caps.smsConfigured
-                      ? "Send 6-Digit SMS Code"
-                      : "Send 6-Digit Email Code"
+                    ? signupMethod === "PHONE"
+                      ? "Send 6-Digit SMS OTP"
+                      : "Send 6-Digit Email OTP"
                     : "Create Account with Phone"}
                 </button>
               </form>
