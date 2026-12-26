@@ -108,6 +108,7 @@ model Church {
   churchPosts        ChurchPost[]
   memberWarnings     MemberWarning[]
   chatRooms          ChatRoom[]
+  videoMeetings      VideoMeeting[]
   auditLogs          AuditLog[]
 }
 
@@ -613,6 +614,27 @@ model ChatMessage {
   sender User     @relation(fields: [senderId], references: [id], onDelete: Cascade)
 
   @@index([roomId, createdAt])
+}
+
+model VideoMeeting {
+  id           String   @id @default(cuid())
+  churchId     String
+  title        String
+  // LIFE_GROUP | LEADERS_MEETING | PRAYER | DISCIPLESHIP | WORSHIP | GENERAL
+  category     String   @default("LIFE_GROUP")
+  roomCode     String   @unique
+  hostName     String
+  scheduledFor String?
+  // SFU | LOW_DATA
+  defaultEngine String  @default("SFU")
+  customLink   String?
+  isActive     Boolean  @default(true)
+  createdById  String
+  createdAt    DateTime @default(now())
+
+  church Church @relation(fields: [churchId], references: [id], onDelete: Cascade)
+
+  @@index([churchId, isActive, createdAt])
 }
 
 model AuditLog {

@@ -32,6 +32,7 @@ import {
   Plus,
   QrCode,
   Settings,
+  Video,
 } from "lucide-react";
 import { formatDate, ROLE_LABELS } from "@/lib/format";
 import { compressImageFile } from "@/lib/image-compress";
@@ -623,8 +624,7 @@ export function MoreView({
               {church.name}
             </h3>
             <p className="mt-1 max-w-sm text-xs text-slate-300">
-              Share this <strong>ONE QR code</strong> to invite all members &amp; guests. When they scan it, they can create their account for{" "}
-              <strong>{church.name}</strong>, and the Pastor will approve &amp; designate their ministry role!
+              Share this <strong>ONE QR code</strong> to invite all members &amp; guests. When they scan it on their phone, they can <strong>Install {church.name} App directly on their Home Screen</strong>, create their account, and await Pastor approval!
             </p>
           </div>
 
@@ -688,6 +688,12 @@ export function MoreView({
             sub: "Personal 1-on-1 DMs & create Ministry / Life Group chats",
             icon: MessageCircle,
             onClick: () => onNavigate("messages"),
+          },
+          {
+            label: "Online Video Calls & Meetings",
+            sub: "Life Group Online, Leaders Meetings & Weak 4G Turbo Calls",
+            icon: Video,
+            onClick: () => onNavigate("video"),
           },
         ]
       : []),

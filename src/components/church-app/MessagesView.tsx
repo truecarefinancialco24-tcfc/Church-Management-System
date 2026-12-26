@@ -11,6 +11,7 @@ import {
   ShieldCheck,
   UserPlus,
   Users,
+  Video,
   X,
 } from "lucide-react";
 import { formatDateTime } from "@/lib/format";
@@ -25,6 +26,7 @@ interface MessagesViewProps {
   initialRooms: ChatRoomItem[];
   initialTargetUserId?: string | null;
   onClearTargetUser?: () => void;
+  onStartVideoCall?: (room: { roomCode: string; title: string }) => void;
 }
 
 export function MessagesView({
@@ -35,6 +37,7 @@ export function MessagesView({
   initialRooms,
   initialTargetUserId = null,
   onClearTargetUser,
+  onStartVideoCall,
 }: MessagesViewProps) {
   const [rooms, setRooms] = useState<ChatRoomItem[]>(initialRooms);
   const [filter, setFilter] = useState<"ALL" | "DIRECT" | "GROUP">("ALL");
@@ -302,9 +305,27 @@ export function MessagesView({
               </p>
             </div>
           </div>
-          <span className="hidden items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-1 text-[10px] font-bold text-emerald-400 sm:inline-flex">
-            <ShieldCheck className="h-3 w-3" /> Safe Chat
-          </span>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {onStartVideoCall && (
+              <button
+                type="button"
+                onClick={() =>
+                  onStartVideoCall({
+                    roomCode: `ch1chat-${activeRoom.id.slice(-10)}`,
+                    title: `${info.title} — Video Call`,
+                  })
+                }
+                className="inline-flex items-center gap-1 rounded-xl bg-emerald-500 px-3 py-1.5 text-[11px] font-extrabold text-[#090b10] hover:bg-emerald-400"
+                title="Start Video Call in this chat"
+              >
+                <Video className="h-3.5 w-3.5" />
+                Video Call
+              </button>
+            )}
+            <span className="hidden items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-1 text-[10px] font-bold text-emerald-400 sm:inline-flex">
+              <ShieldCheck className="h-3 w-3" /> Safe Chat
+            </span>
+          </div>
         </div>
 
         {/* Messages Feed */}

@@ -20,7 +20,8 @@ export type AppScreen =
   | "requests"
   | "roster"
   | "certificates"
-  | "messages";
+  | "messages"
+  | "video";
 
 export interface ChurchInfo {
   id: string;
@@ -330,6 +331,20 @@ export interface ChatMessageItem {
   senderName: string;
   senderAvatarUrl: string | null;
   content: string;
+  createdAt: string;
+}
+
+export interface VideoMeetingItem {
+  id: string;
+  title: string;
+  category: string;
+  roomCode: string;
+  hostName: string;
+  scheduledFor: string | null;
+  defaultEngine: string;
+  customLink: string | null;
+  isActive: boolean;
+  createdById: string;
   createdAt: string;
 }
 

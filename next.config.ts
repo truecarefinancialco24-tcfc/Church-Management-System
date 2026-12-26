@@ -9,8 +9,9 @@ const securityHeaders = [
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   {
     key: "Permissions-Policy",
-    // Allow camera on self so the Live QR Attendance Scanner works on phones
-    value: "camera=(self), microphone=(), geolocation=()",
+    // Allow camera, microphone, screen-share & autoplay for QR Scanner + High-Signal Video Calls
+    value:
+      'camera=(self "https://sfu.mirotalk.com" "https://p2p.mirotalk.com" "https://vdo.ninja"), microphone=(self "https://sfu.mirotalk.com" "https://p2p.mirotalk.com" "https://vdo.ninja"), display-capture=(self "https://sfu.mirotalk.com" "https://vdo.ninja"), autoplay=(self "https://sfu.mirotalk.com" "https://vdo.ninja"), fullscreen=*, geolocation=()',
   },
 ];
 

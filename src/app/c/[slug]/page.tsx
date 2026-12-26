@@ -68,6 +68,7 @@ export default async function ChurchPortalPage({
     churchPosts,
     memberWarnings,
     chatRooms,
+    videoMeetings,
   ] = await Promise.all([
     prisma.churchMembership.findMany({
       where: { churchId: church.id },
@@ -277,6 +278,13 @@ export default async function ChurchPortalPage({
           },
           orderBy: { updatedAt: "desc" },
           take: 40,
+        })
+      : Promise.resolve([]),
+    membership && membership.memberStatus !== "PENDING_APPROVAL"
+      ? prisma.videoMeeting.findMany({
+          where: { churchId: church.id },
+          orderBy: [{ isActive: "desc" }, { createdAt: "desc" }],
+          take: 30,
         })
       : Promise.resolve([]),
   ]);
@@ -610,6 +618,19 @@ export default async function ChurchPortalPage({
               createdAt: r.messages[0].createdAt.toISOString(),
             }
           : null,
+      }))}
+      initialMeetings={videoMeetings.map((m) => ({
+        id: m.id,
+        title: m.title,
+        category: m.category,
+        roomCode: m.roomCode,
+        hostName: m.hostName,
+        scheduledFor: m.scheduledFor,
+        defaultEngine: m.defaultEngine,
+        customLink: m.customLink,
+        isActive: m.isActive,
+        createdById: m.createdById,
+        createdAt: m.createdAt.toISOString(),
       }))}
     />
   );

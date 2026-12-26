@@ -10,6 +10,7 @@ import {
   UserCheck,
   UserPlus,
   UsersRound,
+  Video,
   X,
 } from "lucide-react";
 import {
@@ -24,6 +25,7 @@ interface LifeGroupsViewProps {
   currentMembershipId: string | null;
   canManage: boolean;
   onGroupsChange: (next: LifeGroupItem[]) => void;
+  onStartGroupVideoCall?: (room: { roomCode: string; title: string }) => void;
 }
 
 const GROUP_COLORS = [
@@ -41,6 +43,7 @@ export function LifeGroupsView({
   currentMembershipId,
   canManage,
   onGroupsChange,
+  onStartGroupVideoCall,
 }: LifeGroupsViewProps) {
   const [search, setSearch] = useState("");
   const [catFilter, setCatFilter] = useState<string>("ALL");
@@ -276,27 +279,45 @@ export function LifeGroupsView({
                     </div>
                   )}
                   {currentMembershipId && (
-                    <button
-                      disabled={togglingId === g.id}
-                      onClick={() => handleToggleSelf(g)}
-                      className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
-                        isMember
-                          ? "border border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
-                          : "bg-[#e5b454] text-[#090b10]"
-                      }`}
-                    >
-                      {isMember ? (
-                        <>
-                          <UserCheck className="h-3.5 w-3.5" />
-                          Joined (Tap to Leave)
-                        </>
-                      ) : (
-                        <>
-                          <UserPlus className="h-3.5 w-3.5" />
-                          Join This Group
-                        </>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        disabled={togglingId === g.id}
+                        onClick={() => handleToggleSelf(g)}
+                        className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+                          isMember
+                            ? "border border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                            : "bg-[#e5b454] text-[#090b10]"
+                        }`}
+                      >
+                        {isMember ? (
+                          <>
+                            <UserCheck className="h-3.5 w-3.5" />
+                            Joined (Tap to Leave)
+                          </>
+                        ) : (
+                          <>
+                            <UserPlus className="h-3.5 w-3.5" />
+                            Join This Group
+                          </>
+                        )}
+                      </button>
+
+                      {onStartGroupVideoCall && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onStartGroupVideoCall({
+                              roomCode: `ch1lg-${g.id.slice(-10)}`,
+                              title: `${g.name} — Online Video Call`,
+                            })
+                          }
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-extrabold text-[#090b10] hover:bg-emerald-400"
+                        >
+                          <Video className="h-3.5 w-3.5" />
+                          Join Group Video Call
+                        </button>
                       )}
-                    </button>
+                    </div>
                   )}
                 </div>
               )}

@@ -30,6 +30,7 @@ import {
   UserPlus,
   Users,
   UsersRound,
+  Video,
 } from "lucide-react";
 import { compressImageFile } from "@/lib/image-compress";
 import {
@@ -57,6 +58,8 @@ import { FeatureRequestView } from "./church-app/FeatureRequestView";
 import { RosterView } from "./church-app/RosterView";
 import { CertificatesView } from "./church-app/CertificatesView";
 import { MessagesView } from "./church-app/MessagesView";
+import { VideoCallsView } from "./church-app/VideoCallsView";
+import { InstallAppBanner } from "./church-app/InstallAppBanner";
 import {
   AnnouncementItem,
   AppScreen,
@@ -81,6 +84,7 @@ import {
   PrayerItem,
   ServiceRosterItem,
   SubscriptionRecordItem,
+  VideoMeetingItem,
 } from "./church-app/types";
 
 interface ChurchPortalClientProps {
@@ -123,6 +127,7 @@ interface ChurchPortalClientProps {
   initialPosts: ChurchPostItem[];
   initialWarnings: MemberWarningItem[];
   initialChatRooms: ChatRoomItem[];
+  initialMeetings: VideoMeetingItem[];
 }
 
 export function ChurchPortalClient({
@@ -152,6 +157,7 @@ export function ChurchPortalClient({
   initialPosts,
   initialWarnings,
   initialChatRooms,
+  initialMeetings,
 }: ChurchPortalClientProps) {
   const router = useRouter();
   const [church, setChurch] = useState(initialChurch);
@@ -183,6 +189,11 @@ export function ChurchPortalClient({
   const [posts, setPosts] = useState(initialPosts);
   const [warnings, setWarnings] = useState(initialWarnings);
   const [chatTargetUserId, setChatTargetUserId] = useState<string | null>(null);
+  const [meetings, setMeetings] = useState(initialMeetings);
+  const [quickVideoRoom, setQuickVideoRoom] = useState<{
+    roomCode: string;
+    title: string;
+  } | null>(null);
 
   const planTier = normalizePlanTier(church.planTier);
   const activePlan = getPlan(planTier);
@@ -301,6 +312,7 @@ export function ChurchPortalClient({
     return (
       <div className="min-h-screen bg-[#090b10] px-4 py-8 text-slate-100">
         <div className="mx-auto max-w-lg space-y-5">
+          <InstallAppBanner churchName={church.name} />
           {/* Church Facebook-Style Cover & Logo */}
           <div className="overflow-hidden rounded-3xl border border-[#e5b454]/35 bg-[#141821] shadow-2xl">
             <div className="relative h-36 w-full bg-gradient-to-br from-[#2b2113] via-[#1b1610] to-[#11151f]">
@@ -518,7 +530,19 @@ export function ChurchPortalClient({
   }> = [
     { id: "home", label: "Dashboard", icon: Home },
     ...(membership
-      ? [{ id: "messages" as AppScreen, label: "Messages & Groups", icon: MessageCircle }]
+      ? [
+          {
+            id: "messages" as AppScreen,
+            label: "Messages & Groups",
+            icon: MessageCircle,
+          },
+          {
+            id: "video" as AppScreen,
+            label: "Video Calls",
+            icon: Video,
+            badge: meetings.some((m) => m.isActive) ? "OPEN" : undefined,
+          },
+        ]
       : []),
     { id: "members", label: "Members", icon: Users },
     { id: "groups", label: "Life Groups", icon: UsersRound },
@@ -606,7 +630,8 @@ export function ChurchPortalClient({
     screen === "requests" ||
     screen === "roster" ||
     screen === "certificates" ||
-    screen === "messages";
+    screen === "messages" ||
+    screen === "video";
 
   return (
     <div className="min-h-screen bg-[#090b10] text-slate-100">
@@ -727,17 +752,30 @@ export function ChurchPortalClient({
 
               <div className="flex items-center gap-2">
                 {membership && (
-                  <button
-                    onClick={() => setScreen("messages")}
-                    className={`inline-flex h-9 w-9 items-center justify-center rounded-full border transition ${
-                      screen === "messages"
-                        ? "border-[#e5b454] bg-[#e5b454] text-[#090b10]"
-                        : "border-white/15 bg-[#141821] text-slate-200 hover:border-[#e5b454]/60 hover:text-[#e5b454]"
-                    }`}
-                    title="Church Messages & Group Chats"
-                  >
-                    <MessageCircle className="h-4 w-4" />
-                  </button>
+                  <>
+                    <button
+                      onClick={() => setScreen("video")}
+                      className={`inline-flex h-9 w-9 items-center justify-center rounded-full border transition ${
+                        screen === "video"
+                          ? "border-emerald-400 bg-emerald-500 text-[#090b10]"
+                          : "border-white/15 bg-[#141821] text-slate-200 hover:border-emerald-400/60 hover:text-emerald-400"
+                      }`}
+                      title="Online Video Calls & Life Group Meetings"
+                    >
+                      <Video className="h-4 w-4" />
+                    </button>
+                    <button
+                      onClick={() => setScreen("messages")}
+                      className={`inline-flex h-9 w-9 items-center justify-center rounded-full border transition ${
+                        screen === "messages"
+                          ? "border-[#e5b454] bg-[#e5b454] text-[#090b10]"
+                          : "border-white/15 bg-[#141821] text-slate-200 hover:border-[#e5b454]/60 hover:text-[#e5b454]"
+                      }`}
+                      title="Church Messages & Group Chats"
+                    >
+                      <MessageCircle className="h-4 w-4" />
+                    </button>
+                  </>
                 )}
 
                 <button
@@ -794,6 +832,7 @@ export function ChurchPortalClient({
           </header>
 
           <main className="mx-auto w-full max-w-2xl flex-1 px-4 py-5">
+            <InstallAppBanner churchName={church.name} />
             {(lifecycle.state === "EXPIRING_SOON" ||
               lifecycle.state === "GRACE_PERIOD") &&
               screen !== "billing" && (
@@ -900,6 +939,24 @@ export function ChurchPortalClient({
                 initialRooms={initialChatRooms}
                 initialTargetUserId={chatTargetUserId}
                 onClearTargetUser={() => setChatTargetUserId(null)}
+                onStartVideoCall={(room) => {
+                  setQuickVideoRoom(room);
+                  setScreen("video");
+                }}
+              />
+            )}
+
+            {screen === "video" && membership && (
+              <VideoCallsView
+                churchSlug={church.slug}
+                churchName={church.name}
+                currentUserId={user?.id ?? null}
+                currentUserName={user?.fullName || "Church Member"}
+                canModerate={permissions.canAccessAdmin}
+                meetings={meetings}
+                quickJoinRoom={quickVideoRoom}
+                onClearQuickJoin={() => setQuickVideoRoom(null)}
+                onMeetingsChange={setMeetings}
               />
             )}
 
@@ -930,6 +987,10 @@ export function ChurchPortalClient({
                 currentMembershipId={membership?.id ?? null}
                 canManage={permissions.canAccessAdmin}
                 onGroupsChange={setGroups}
+                onStartGroupVideoCall={(room) => {
+                  setQuickVideoRoom(room);
+                  setScreen("video");
+                }}
               />
             )}
 
