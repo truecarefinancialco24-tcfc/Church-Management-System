@@ -13,21 +13,24 @@ import {
   Heart,
   HeartHandshake,
   Loader2,
+  MessageCircle,
+  Newspaper,
   Phone,
   PlayCircle,
   Radio,
   Sparkles,
   Target,
   TrendingUp,
+  User,
   UserCheck,
   UserPlus,
   Users,
   UsersRound,
 } from "lucide-react";
-import { STATUS_LABELS } from "@/lib/format";
+import { formatDateTime, STATUS_LABELS } from "@/lib/format";
+import { REACTION_META, REACTION_TYPES } from "@/lib/post-utils";
 import { compressImageFile } from "@/lib/image-compress";
 import { ChurchEmblem } from "../ChurchEmblem";
-import { ChurchFeedSection } from "./ChurchFeedSection";
 import { PhotoLightbox } from "./PhotoLightbox";
 import {
   AppScreen,
@@ -496,25 +499,175 @@ export function DashboardView({
         </div>
       </div>
 
-      {/* FACEBOOK-STYLE CHURCH FEED + EMBEDDED LIVE SERVICE PLAYER */}
-      <ChurchFeedSection
-        churchSlug={church.slug}
-        churchName={church.name}
-        primaryColor={church.primaryColor}
-        currentUserId={userId}
-        currentUserName={userName}
-        currentUserAvatar={userAvatarUrl}
-        isMember={isMember}
-        canModerate={canAccessAdmin}
-        canGoLive={canPostLive}
-        hasLiveSermons={hasLiveSermons}
-        liveSermon={liveSermon}
-        posts={posts}
-        onPostsChange={onPostsChange}
-        onLiveSermonCreated={onLiveSermonCreated}
-        onNavigate={onNavigate}
-        onViewMemberProfile={onViewMemberProfile}
-      />
+      {/* LIVE SERVICE BANNER ON DASHBOARD (Tap to watch live on Community Wall) */}
+      {hasLiveSermons && liveSermon && (
+        <button
+          onClick={() => onNavigate("wall")}
+          className="flex w-full items-center justify-between gap-3 rounded-3xl border-2 border-rose-500/60 bg-gradient-to-r from-rose-600/30 via-rose-500/15 to-[#141821] p-4 text-left shadow-lg transition hover:brightness-110"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-rose-600 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-white">
+              <Radio className="h-3 w-3 animate-pulse" />
+              LIVE
+            </span>
+            <div className="min-w-0">
+              <p className="truncate text-sm font-extrabold text-white">
+                {liveSermon.title}
+              </p>
+              <p className="truncate text-[11px] text-rose-200/90">
+                Speaker: {liveSermon.speaker} • Tap to watch now
+              </p>
+            </div>
+          </div>
+          <span className="shrink-0 rounded-xl bg-rose-600 px-3 py-1.5 text-[11px] font-extrabold text-white">
+            Watch →
+          </span>
+        </button>
+      )}
+
+      {/* PERSONAL & CHURCH POSTS DASHBOARD CARD (Every Account Sees Latest Posts Here; Full Wall Is Separate!) */}
+      <div className="rounded-3xl border border-[#e5b454]/30 bg-[#141821] p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#e5b454]/15 text-[#e5b454]">
+              <Newspaper className="h-4 w-4" />
+            </span>
+            <div>
+              <h3 className="text-sm font-extrabold text-white">
+                Church Community Wall
+              </h3>
+              <p className="text-[10px] text-slate-400">
+                {posts.filter((p) => p.status === "PUBLISHED").length} published post
+                {posts.filter((p) => p.status === "PUBLISHED").length === 1 ? "" : "s"} • Separate scrollable feed
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={() => onNavigate("wall")}
+            className="shrink-0 rounded-xl bg-gradient-to-r from-[#f0c76e] to-[#d49a35] px-3.5 py-1.5 text-[11px] font-extrabold text-[#090b10] shadow transition hover:brightness-110"
+          >
+            Open Wall →
+          </button>
+        </div>
+
+        {/* Latest 2 Posts Preview */}
+        {(() => {
+          const latestTwo = posts
+            .filter((p) => p.status === "PUBLISHED")
+            .slice(0, 2);
+          if (latestTwo.length === 0) {
+            return (
+              <p className="rounded-2xl border border-dashed border-white/10 bg-[#0b0e15] px-3.5 py-4 text-center text-xs text-slate-400">
+                No posts yet. Open the Church Community Wall to share the first update, testimony, or photo!
+              </p>
+            );
+          }
+          return (
+            <div className="space-y-2">
+              {latestTwo.map((post) => {
+                const imgs =
+                  post.imageUrls && post.imageUrls.length > 0
+                    ? post.imageUrls
+                    : post.imageUrl
+                      ? [post.imageUrl]
+                      : [];
+                const activeRx = REACTION_TYPES.filter(
+                  (r) => (post.reactions?.[r] || 0) > 0
+                );
+                return (
+                  <button
+                    key={post.id}
+                    onClick={() => onNavigate("wall")}
+                    className="flex w-full items-start gap-3 rounded-2xl border border-white/5 bg-[#0b0e15] p-3 text-left transition hover:border-[#e5b454]/40"
+                  >
+                    {post.authorAvatarUrl ? (
+                      <img
+                        src={post.authorAvatarUrl}
+                        alt={post.authorName}
+                        className="h-9 w-9 shrink-0 rounded-full object-cover"
+                      />
+                    ) : (
+                      <div
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[11px] font-extrabold text-[#090b10]"
+                        style={{ backgroundColor: church.primaryColor }}
+                      >
+                        {post.authorName.slice(0, 2).toUpperCase()}
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="truncate text-xs font-extrabold text-white">
+                          {post.authorName}
+                        </p>
+                        <span className="shrink-0 text-[10px] text-slate-500">
+                          {formatDateTime(post.createdAt)}
+                        </span>
+                      </div>
+                      {post.content && (
+                        <p className="mt-0.5 line-clamp-2 text-xs text-slate-300">
+                          {post.content}
+                        </p>
+                      )}
+                      <div className="mt-1.5 flex items-center gap-3 text-[10px] text-slate-400">
+                        <span className="inline-flex items-center gap-1">
+                          {activeRx.slice(0, 3).map((r) => (
+                            <span key={r}>{REACTION_META[r].emoji}</span>
+                          ))}
+                          <span>{post.likeCount}</span>
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <MessageCircle className="h-3 w-3" />
+                          {post.comments.length}
+                        </span>
+                        {imgs.length > 0 && (
+                          <span className="text-[#e5b454]">
+                            📷 {imgs.length} photo{imgs.length === 1 ? "" : "s"}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    {imgs[0] && (
+                      <img
+                        src={imgs[0]}
+                        alt="Post preview"
+                        className="h-12 w-12 shrink-0 rounded-xl border border-white/10 object-cover"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          );
+        })()}
+
+        {/* Quick Dashboard Shortcuts for Every Account */}
+        <div className="grid grid-cols-2 gap-2 pt-0.5">
+          <button
+            onClick={() => onNavigate("wall")}
+            className="flex items-center justify-center gap-1.5 rounded-xl border border-[#e5b454]/35 bg-[#e5b454]/10 py-2 text-xs font-extrabold text-[#e5b454] hover:bg-[#e5b454]/20"
+          >
+            <Newspaper className="h-3.5 w-3.5" />
+            Create Post / View All
+          </button>
+          {isMember && userId ? (
+            <button
+              onClick={() => onViewMemberProfile?.(userId)}
+              className="flex items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-[#0b0e15] py-2 text-xs font-bold text-slate-200 hover:border-[#e5b454]/40"
+            >
+              <User className="h-3.5 w-3.5 text-[#e5b454]" />
+              My Profile &amp; Posts
+            </button>
+          ) : (
+            <button
+              onClick={() => onNavigate("members")}
+              className="flex items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-[#0b0e15] py-2 text-xs font-bold text-slate-200 hover:border-[#e5b454]/40"
+            >
+              <Users className="h-3.5 w-3.5 text-[#e5b454]" />
+              Browse Members
+            </button>
+          )}
+        </div>
+      </div>
 
       {churchLightbox && (
         <PhotoLightbox

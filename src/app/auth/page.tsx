@@ -303,8 +303,8 @@ function AuthFormInner() {
     e.preventDefault();
     setError(null);
     setNotice(null);
-    if (newPassword.length < 8) {
-      setError("New password must be at least 8 characters.");
+    if (newPassword.length < 6) {
+      setError("New password must be at least 6 characters.");
       return;
     }
     if (newPassword !== confirmNewPassword) {
@@ -502,13 +502,46 @@ function AuthFormInner() {
                     {loading && <Loader2 className="h-4 w-4 animate-spin" />}
                     Send 6-Digit OTP
                   </button>
+
+                  <div className="rounded-2xl border border-white/10 bg-[#0b0e15] p-3 text-center space-y-2">
+                    <p className="text-[11px] text-slate-400">
+                      Signed up with Phone Number &amp; no SMS yet? Ask your Pastor for a{" "}
+                      <strong className="text-[#e5b454]">6-digit Recovery Code</strong>.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setError(null);
+                        setNotice(
+                          "Enter your Mobile Number or Email, the 6-digit code from your Pastor, and your new password."
+                        );
+                        setOtpStep("verify");
+                      }}
+                      className="w-full rounded-xl border border-[#e5b454]/40 bg-[#e5b454]/10 py-2 text-xs font-extrabold text-[#e5b454] hover:bg-[#e5b454]/20"
+                    >
+                      I Have a 6-Digit Pastor Recovery Code →
+                    </button>
+                  </div>
                 </form>
               ) : (
                 <form onSubmit={handleResetWithOtp} className="space-y-3.5">
                   <p className="text-xs text-slate-400">
-                    Enter the 6-digit OTP sent for{" "}
-                    <strong className="text-white">{forgotIdentifier}</strong> and set your new password.
+                    Enter your registered Email or Mobile Number, the 6-digit OTP / Pastor Recovery Code, and your new password.
                   </p>
+                  <div className="relative">
+                    <User className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+                    <input
+                      type="text"
+                      required
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      value={forgotIdentifier}
+                      onChange={(e) => setForgotIdentifier(e.target.value)}
+                      placeholder="Mobile Number (09XX...) or Email *"
+                      className="w-full rounded-xl border border-white/10 bg-[#0b0e15] py-3 pl-10 pr-4 text-sm text-white placeholder:text-slate-500 outline-none focus:border-[#e5b454]"
+                    />
+                  </div>
                   <input
                     type="text"
                     required
@@ -518,22 +551,28 @@ function AuthFormInner() {
                     onChange={(e) =>
                       setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))
                     }
-                    placeholder="6-Digit OTP Code (e.g., 482910)"
+                    placeholder="6-Digit OTP / Recovery Code (e.g., 482910)"
                     className="w-full rounded-xl border border-[#e5b454]/40 bg-[#0b0e15] px-4 py-3 text-center font-mono text-lg font-extrabold tracking-[0.4em] text-[#e5b454] placeholder:tracking-normal placeholder:font-sans placeholder:text-sm placeholder:font-normal placeholder:text-slate-500 outline-none focus:border-[#e5b454]"
                   />
                   <input
                     type={showPassword ? "text" : "password"}
                     required
-                    minLength={8}
+                    minLength={6}
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
-                    placeholder="New Password (min 8 characters)"
+                    placeholder="New Password (min 6 characters)"
                     className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-4 py-3 text-sm text-white placeholder:text-slate-500 outline-none focus:border-[#e5b454]"
                   />
                   <input
                     type={showPassword ? "text" : "password"}
                     required
-                    minLength={8}
+                    minLength={6}
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
                     value={confirmNewPassword}
                     onChange={(e) => setConfirmNewPassword(e.target.value)}
                     placeholder="Confirm New Password"
@@ -570,6 +609,10 @@ function AuthFormInner() {
                 <input
                   type="text"
                   required
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  autoComplete="username"
                   value={loginIdentifier}
                   onChange={(e) => setLoginIdentifier(e.target.value)}
                   placeholder="Email or Mobile Number (09XX...)"
@@ -583,6 +626,10 @@ function AuthFormInner() {
                   type={showPassword ? "text" : "password"}
                   required
                   minLength={6}
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Password"

@@ -24,6 +24,7 @@ import {
   Menu,
   MessageCircle,
   MessageSquarePlus,
+  Newspaper,
   PlayCircle,
   QrCode,
   Settings,
@@ -41,6 +42,7 @@ import {
 import { formatDate } from "@/lib/format";
 import { ChurchEmblem } from "./ChurchEmblem";
 import { DashboardView } from "./church-app/DashboardView";
+import { ChurchFeedSection } from "./church-app/ChurchFeedSection";
 import { MembersView } from "./church-app/MembersView";
 import { LifeGroupsView } from "./church-app/LifeGroupsView";
 import { AttendanceView } from "./church-app/AttendanceView";
@@ -532,6 +534,15 @@ export function ChurchPortalClient({
     badge?: string;
   }> = [
     { id: "home", label: "Dashboard", icon: Home },
+    {
+      id: "wall",
+      label: "Community Wall",
+      icon: Newspaper,
+      badge:
+        posts.filter((p) => p.status === "PUBLISHED").length > 0
+          ? String(posts.filter((p) => p.status === "PUBLISHED").length)
+          : undefined,
+    },
     ...(membership
       ? [
           {
@@ -611,14 +622,15 @@ export function ChurchPortalClient({
 
   const mobileBottomNav: Array<{ id: AppScreen; label: string; icon: typeof Home }> = [
     { id: "home", label: "Home", icon: Home },
+    { id: "wall", label: "Wall", icon: Newspaper },
     { id: "members", label: "Members", icon: Users },
-    { id: "groups", label: "Life Groups", icon: UsersRound },
-    { id: "events", label: "Events", icon: Calendar },
+    { id: "groups", label: "Groups", icon: UsersRound },
     { id: "more", label: "More", icon: Menu },
   ];
 
   const isMoreSubScreen =
     screen === "more" ||
+    screen === "events" ||
     screen === "attendance" ||
     screen === "finances" ||
     screen === "reports" ||
@@ -936,6 +948,56 @@ export function ChurchPortalClient({
                   setScreen("members");
                 }}
               />
+            )}
+
+            {screen === "wall" && (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between gap-2 rounded-2xl border border-white/10 bg-[#141821] px-4 py-3">
+                  <div>
+                    <h2 className="flex items-center gap-2 text-base font-extrabold text-white">
+                      <Newspaper className="h-4 w-4 text-[#e5b454]" />
+                      Church Community Wall
+                    </h2>
+                    <p className="text-[11px] text-slate-400">
+                      Scroll posts, testimonies, multi-photos &amp; live updates from {church.name}
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => setScreen("home")}
+                    className="shrink-0 rounded-xl border border-white/15 bg-[#0b0e15] px-3 py-1.5 text-[11px] font-bold text-slate-300 hover:border-[#e5b454]/50 hover:text-[#e5b454]"
+                  >
+                    ← Dashboard
+                  </button>
+                </div>
+
+                <ChurchFeedSection
+                  churchSlug={church.slug}
+                  churchName={church.name}
+                  primaryColor={church.primaryColor}
+                  currentUserId={user?.id ?? null}
+                  currentUserName={user?.fullName || "Guest"}
+                  currentUserAvatar={user?.avatarUrl ?? null}
+                  isMember={Boolean(membership)}
+                  canModerate={permissions.canAccessAdmin}
+                  canGoLive={permissions.canPostAnnouncement}
+                  hasLiveSermons={hasLiveSermons}
+                  liveSermon={sermons.find((s) => s.isLive) || null}
+                  posts={posts}
+                  onPostsChange={setPosts}
+                  onLiveSermonCreated={(created) =>
+                    setSermons((prev) => [created, ...prev])
+                  }
+                  onNavigate={(next) => {
+                    if (next === "members") setMembersInitialFilter("ALL");
+                    setScreen(next);
+                  }}
+                  onViewMemberProfile={(targetUserId) => {
+                    setMembersInitialFilter("ALL");
+                    setProfileTargetUserId(targetUserId);
+                    setScreen("members");
+                  }}
+                />
+              </div>
             )}
 
             {screen === "messages" && membership && (

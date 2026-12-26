@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { hashPassword } from "@/lib/auth";
 import { hashOtpCode } from "@/lib/mailer";
-import { checkRateLimit } from "@/lib/rate-limit";
+import { checkRateLimit, resetRateLimit } from "@/lib/rate-limit";
 import {
   isEmailIdentifier,
   normalizePhoneNumber,
@@ -19,7 +19,7 @@ const resetSchema = z.object({
     .regex(/^\d{6}$/, "Please enter the 6-digit OTP code"),
   newPassword: z
     .string()
-    .min(8, "New password must be at least 8 characters")
+    .min(6, "New password must be at least 6 characters")
     .max(100),
 });
 
@@ -135,6 +135,8 @@ export async function POST(request: Request) {
         where: { userId: user.id },
       }),
     ]);
+
+    resetRateLimit(`login:${targetKey}`);
 
     return NextResponse.json({
       ok: true,

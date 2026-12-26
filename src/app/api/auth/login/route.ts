@@ -61,19 +61,39 @@ export async function POST(request: Request) {
           where: { phone: { in: variants } },
         });
       }
+      // If user typed something that is neither a valid email nor a valid phone format
+      if (!user && !normalizePhoneNumber(rawIdentifier)) {
+        return NextResponse.json(
+          {
+            error:
+              "Please sign in using your registered Mobile Number (e.g., 09XX-XXX-XXXX) or Email address — not your display name.",
+          },
+          { status: 401 }
+        );
+      }
     }
 
     if (!user) {
       return NextResponse.json(
-        { error: "Invalid email/phone or password." },
+        { error: "No account found for that email or mobile number." },
         { status: 401 }
       );
     }
 
-    const valid = await verifyPassword(parsed.data.password, user.passwordHash);
+    let valid = await verifyPassword(parsed.data.password, user.passwordHash);
+    // Tolerate accidental leading/trailing space from mobile phone keyboards
+    if (!valid && parsed.data.password !== parsed.data.password.trim()) {
+      valid = await verifyPassword(
+        parsed.data.password.trim(),
+        user.passwordHash
+      );
+    }
     if (!valid) {
       return NextResponse.json(
-        { error: "Invalid email/phone or password." },
+        {
+          error:
+            "Incorrect password. Check capital letters or tap 'Forgot password' to reset.",
+        },
         { status: 401 }
       );
     }

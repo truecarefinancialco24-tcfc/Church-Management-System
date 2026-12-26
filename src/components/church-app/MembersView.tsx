@@ -10,7 +10,9 @@ import {
   CheckCircle2,
   ChevronRight,
   Clock,
+  Copy,
   GitBranch,
+  KeyRound,
   Loader2,
   Mail,
   MapPin,
@@ -219,6 +221,16 @@ export function MembersView({
   const [warnReason, setWarnReason] = useState("");
   const [issuingWarning, setIssuingWarning] = useState(false);
   const [warnError, setWarnError] = useState<string | null>(null);
+
+  // Pastor 1-time 6-Digit Password Recovery Code modal (for phone-only / locked-out members)
+  const [issuingRecovery, setIssuingRecovery] = useState(false);
+  const [recoveryInfo, setRecoveryInfo] = useState<{
+    code: string;
+    memberName: string;
+    loginHint: string;
+    expiresMinutes: number;
+  } | null>(null);
+  const [copiedRecovery, setCopiedRecovery] = useState(false);
 
   const memberById = new Map(members.map((m) => [m.id, m]));
   const selectedMember = selectedId ? memberById.get(selectedId) || null : null;
@@ -501,6 +513,35 @@ export function MembersView({
       }
     } finally {
       setIssuingWarning(false);
+    }
+  }
+
+  async function handleGenerateRecoveryCode(member: MemberItem) {
+    setIssuingRecovery(true);
+    setEditError(null);
+    setCopiedRecovery(false);
+    try {
+      const res = await fetch(
+        `/api/churches/${churchSlug}/members/recovery-code`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ membershipId: member.id }),
+        }
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        setEditError(data.error || "Could not generate recovery code.");
+      } else {
+        setRecoveryInfo({
+          code: data.code,
+          memberName: data.memberName,
+          loginHint: data.loginHint,
+          expiresMinutes: data.expiresMinutes || 15,
+        });
+      }
+    } finally {
+      setIssuingRecovery(false);
     }
   }
 
@@ -788,6 +829,21 @@ export function MembersView({
                   <UserCheck className="h-3.5 w-3.5" />
                   Designate / Transfer
                 </button>
+                {canAssignHighRoles && selectedMember.role !== "OWNER" && (
+                  <button
+                    onClick={() => handleGenerateRecoveryCode(selectedMember)}
+                    disabled={issuingRecovery}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-sky-400/45 bg-sky-500/15 px-3 py-1.5 text-[11px] font-extrabold text-sky-300 hover:bg-sky-500/25 disabled:opacity-50"
+                    title="Generate a 1-time 6-digit password reset code for this member"
+                  >
+                    {issuingRecovery ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <KeyRound className="h-3.5 w-3.5" />
+                    )}
+                    Recovery Code
+                  </button>
+                )}
                 {selectedMember.role !== "OWNER" && (
                   <button
                     onClick={() => {
@@ -1133,6 +1189,76 @@ export function MembersView({
             caption={lightbox.caption}
             onClose={() => setLightbox(null)}
           />
+        )}
+
+        {/* PASTOR 6-DIGIT MEMBER RECOVERY CODE MODAL (Privacy-Safe Password Reset!) */}
+        {recoveryInfo && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+            <div className="w-full max-w-md space-y-4 rounded-3xl border border-sky-400/40 bg-[#121620] p-6">
+              <div className="flex items-center justify-between">
+                <h3 className="flex items-center gap-2 text-base font-extrabold text-white">
+                  <KeyRound className="h-4 w-4 text-sky-400" />
+                  Member Password Recovery Code
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setRecoveryInfo(null)}
+                  className="rounded-lg p-1 text-slate-400 hover:bg-white/10"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <p className="text-xs leading-relaxed text-slate-300">
+                Give this 1-time 6-digit code to{" "}
+                <strong className="text-white">{recoveryInfo.memberName}</strong> so they can set their own new password on their phone (valid for{" "}
+                <strong>{recoveryInfo.expiresMinutes} minutes</strong>).
+              </p>
+
+              <div className="rounded-2xl border border-[#e5b454]/40 bg-[#0b0e15] p-4 text-center">
+                <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
+                  6-Digit Recovery Code
+                </p>
+                <p className="mt-1 font-mono text-3xl font-extrabold tracking-[0.35em] text-[#e5b454]">
+                  {recoveryInfo.code}
+                </p>
+                <p className="mt-2 text-[11px] text-slate-400">
+                  Member Login ID:{" "}
+                  <strong className="text-white">{recoveryInfo.loginHint}</strong>
+                </p>
+              </div>
+
+              <div className="rounded-2xl border border-white/10 bg-[#0b0e15] p-3 text-[11px] leading-relaxed text-slate-300 space-y-1">
+                <p className="font-bold text-white">Steps for the member:</p>
+                <p>1. Open ChurchOne → tap <strong>Sign In</strong> → tap <strong>Forgot password?</strong></p>
+                <p>2. Tap <strong>&quot;I Have a 6-Digit Pastor Recovery Code&quot;</strong></p>
+                <p>3. Enter <strong>{recoveryInfo.loginHint}</strong>, code <strong>{recoveryInfo.code}</strong>, and their new password.</p>
+              </div>
+
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const msg = `ChurchOne Password Reset for ${recoveryInfo.memberName}:\n1. Open ChurchOne -> Sign In -> Forgot Password\n2. Tap "I Have a 6-Digit Pastor Recovery Code"\n3. Enter: ${recoveryInfo.loginHint}\n4. Code: ${recoveryInfo.code} (valid ${recoveryInfo.expiresMinutes} mins)\n5. Set your new password.`;
+                    await navigator.clipboard.writeText(msg).catch(() => {});
+                    setCopiedRecovery(true);
+                    setTimeout(() => setCopiedRecovery(false), 2500);
+                  }}
+                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-sky-500 py-2.5 text-xs font-extrabold text-[#090b10] hover:bg-sky-400"
+                >
+                  <Copy className="h-3.5 w-3.5" />
+                  {copiedRecovery ? "Instructions Copied!" : "Copy to Send"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRecoveryInfo(null)}
+                  className="rounded-xl border border-white/15 px-4 py-2.5 text-xs font-bold text-slate-300 hover:bg-white/5"
+                >
+                  Done
+                </button>
+              </div>
+            </div>
+          </div>
         )}
 
         {/* Discipleship Journey 5-Stage Tracker */}

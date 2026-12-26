@@ -3,6 +3,7 @@ import type { ReactionType } from "@/lib/post-utils";
 
 export type AppScreen =
   | "home"
+  | "wall"
   | "members"
   | "groups"
   | "events"

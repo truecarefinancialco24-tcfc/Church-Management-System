@@ -10,6 +10,7 @@ import {
   Bell,
   BookOpen,
   Building2,
+  Calendar,
   CalendarCheck,
   CalendarDays,
   Camera,
@@ -697,6 +698,12 @@ export function MoreView({
           },
         ]
       : []),
+    {
+      label: "Events & Church Goals",
+      sub: "Upcoming services, RSVP banners & church ministry goals",
+      icon: Calendar,
+      onClick: () => onNavigate("events"),
+    },
     {
       label: "Attendance Tracking",
       sub: "Sunday, Youth, Kids & Life Groups",
