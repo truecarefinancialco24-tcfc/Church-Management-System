@@ -2,8 +2,16 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
-import { canAccessAdmin, getChurchBySlug, getChurchMembership } from "@/lib/tenant";
+import {
+  canAccessAdmin,
+  getChurchBySlug,
+  getChurchMembership,
+} from "@/lib/tenant";
 import { moderatePostText } from "@/lib/content-moderation";
+import {
+  parseCommentReactions,
+  REACTION_TYPES,
+} from "@/lib/post-utils";
 
 const commentSchema = z.object({
   content: z
@@ -11,6 +19,12 @@ const commentSchema = z.object({
     .trim()
     .min(1, "Comment cannot be empty.")
     .max(600, "Comment is too long (max 600 characters)."),
+  parentCommentId: z.string().trim().max(80).nullable().optional(),
+});
+
+const reactCommentSchema = z.object({
+  commentId: z.string().min(1),
+  reaction: z.enum(REACTION_TYPES).default("LIKE"),
 });
 
 export async function POST(
@@ -26,7 +40,10 @@ export async function POST(
 
     const user = await getCurrentUser();
     if (!user) {
-      return NextResponse.json({ error: "Sign in to comment." }, { status: 401 });
+      return NextResponse.json(
+        { error: "Sign in to comment." },
+        { status: 401 }
+      );
     }
     if (!user.isPlatformAdmin && user.accountStatus === "RESTRICTED") {
       return NextResponse.json(
@@ -91,10 +108,24 @@ export async function POST(
       );
     }
 
+    // Validate optional parentCommentId belongs to this same post
+    let verifiedParentId: string | null = null;
+    if (parsed.data.parentCommentId) {
+      const parent = await prisma.churchPostComment.findFirst({
+        where: { id: parsed.data.parentCommentId, postId },
+        select: { id: true, parentCommentId: true },
+      });
+      if (parent) {
+        // Keep nesting 1 level deep like Facebook replies
+        verifiedParentId = parent.parentCommentId || parent.id;
+      }
+    }
+
     const comment = await prisma.churchPostComment.create({
       data: {
         postId,
         authorId: user.id,
+        parentCommentId: verifiedParentId,
         content: parsed.data.content,
       },
       include: {
@@ -109,7 +140,9 @@ export async function POST(
           authorId: comment.authorId,
           authorName: comment.author.fullName,
           authorAvatarUrl: comment.author.avatarUrl,
+          parentCommentId: comment.parentCommentId || null,
           content: comment.content,
+          reactions: {},
           createdAt: comment.createdAt.toISOString(),
         },
       },
@@ -119,6 +152,75 @@ export async function POST(
     console.error("Create post comment error:", error);
     return NextResponse.json(
       { error: "Failed to add comment." },
+      { status: 500 }
+    );
+  }
+}
+
+/**
+ * PATCH: Toggle / switch Facebook-style reaction (LIKE | HEART | HUG | PRAYER | FUNNY) on a comment!
+ */
+export async function PATCH(
+  request: Request,
+  context: { params: Promise<{ slug: string; postId: string }> }
+) {
+  try {
+    const { slug, postId } = await context.params;
+    const church = await getChurchBySlug(slug);
+    if (!church) {
+      return NextResponse.json({ error: "Church not found." }, { status: 404 });
+    }
+
+    const user = await getCurrentUser();
+    if (!user) {
+      return NextResponse.json({ error: "Sign in to react." }, { status: 401 });
+    }
+
+    const membership = await getChurchMembership(church.id, user.id);
+    if (!membership || membership.memberStatus === "PENDING_APPROVAL") {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
+    const body = await request.json();
+    const parsed = reactCommentSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Invalid reaction." },
+        { status: 400 }
+      );
+    }
+
+    const target = await prisma.churchPostComment.findFirst({
+      where: {
+        id: parsed.data.commentId,
+        postId,
+        post: { churchId: church.id },
+      },
+    });
+    if (!target) {
+      return NextResponse.json(
+        { error: "Comment not found." },
+        { status: 404 }
+      );
+    }
+
+    const map = parseCommentReactions(target.reactions);
+    if (map[user.id] === parsed.data.reaction) {
+      delete map[user.id];
+    } else {
+      map[user.id] = parsed.data.reaction;
+    }
+
+    await prisma.churchPostComment.update({
+      where: { id: target.id },
+      data: { reactions: JSON.stringify(map) },
+    });
+
+    return NextResponse.json({ ok: true, reactions: map });
+  } catch (error) {
+    console.error("React comment error:", error);
+    return NextResponse.json(
+      { error: "Failed to react to comment." },
       { status: 500 }
     );
   }

@@ -87,3 +87,22 @@ export function summarizeReactions(
     reactions,
   };
 }
+
+export function parseCommentReactions(
+  raw?: string | null
+): Record<string, ReactionType> {
+  if (!raw) return {};
+  try {
+    const obj = JSON.parse(raw);
+    if (!obj || typeof obj !== "object" || Array.isArray(obj)) return {};
+    const out: Record<string, ReactionType> = {};
+    for (const [uid, val] of Object.entries(obj)) {
+      if (typeof val === "string") {
+        out[uid] = normalizeReaction(val);
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}

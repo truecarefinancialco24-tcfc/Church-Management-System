@@ -50,6 +50,7 @@ export interface ChurchInfo {
   planExpiresAt: string | null;
   accountStatus: string;
   statusReason: string | null;
+  hasFinancePassword?: boolean;
   customModules: CustomModulesConfig;
 }
 
@@ -105,6 +106,7 @@ export interface MemberItem {
   lastFollowedUpAt: string | null;
   followedUpByName: string | null;
   followUpNotes: string | null;
+  canTrackAttendance: boolean;
   invitedByMembershipId: string | null;
   qrToken: string;
   joinedAt: string;
@@ -278,7 +280,9 @@ export interface ChurchPostCommentItem {
   authorId: string;
   authorName: string;
   authorAvatarUrl: string | null;
+  parentCommentId: string | null;
   content: string;
+  reactions: Record<string, ReactionType>;
   createdAt: string;
 }
 
@@ -292,6 +296,7 @@ export interface ChurchPostItem {
   content: string;
   imageUrl: string | null;
   imageUrls: string[];
+  videoUrl: string | null;
   status: string;
   flagReason: string | null;
   isPinned: boolean;
@@ -363,9 +368,11 @@ export interface VideoMeetingItem {
 }
 
 export interface Permissions {
+  isOwner: boolean;
   canAccessAdmin: boolean;
   canManageChurch: boolean;
   canManageFinance: boolean;
+  canTrackAttendance: boolean;
   canPostAnnouncement: boolean;
   canViewPrivatePrayers: boolean;
 }

@@ -730,13 +730,15 @@ export function ChurchPortalClient({
               </span>
             </button>
 
-            {permissions.canAccessAdmin && (
+            {membership && (
               <Link
                 href={`/c/${church.slug}/admin`}
                 className="flex w-full items-center gap-2.5 rounded-xl border border-white/10 bg-[#141821] px-3 py-2.5 text-xs font-bold text-slate-200 hover:border-[#e5b454]/40"
               >
                 <Settings className="h-4 w-4 text-[#e5b454]" />
-                Church Settings &amp; Admin
+                {permissions.isOwner
+                  ? "Church Settings & Branding"
+                  : "Church Info & Branding"}
               </Link>
             )}
             <Link
@@ -1084,8 +1086,12 @@ export function ChurchPortalClient({
                   churchSlug={church.slug}
                   members={members}
                   records={attendance}
-                  canManage={permissions.canAccessAdmin}
+                  canManage={permissions.canTrackAttendance}
+                  canAssignMonitors={
+                    permissions.isOwner || membership?.role === "ADMIN"
+                  }
                   onRecordsChange={setAttendance}
+                  onMembersChange={setMembers}
                 />
               ) : (
                 <UpgradeGateCard
@@ -1111,12 +1117,19 @@ export function ChurchPortalClient({
                 church={church}
                 userName={user?.fullName || "Church Donor"}
                 canManageFinance={permissions.canManageFinance}
+                isOwner={permissions.isOwner}
                 channels={initialChannels}
                 funds={initialFunds}
                 donations={donations}
                 expenses={expenses}
                 onDonationsChange={setDonations}
                 onExpensesChange={setExpenses}
+                onFinanceLockChange={(hasPassword) =>
+                  setChurch((prev) => ({
+                    ...prev,
+                    hasFinancePassword: hasPassword,
+                  }))
+                }
               />
             )}
 

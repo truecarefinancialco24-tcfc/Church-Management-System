@@ -414,6 +414,7 @@ export function MembersView({
             lastFollowedUpAt: m.lastFollowedUpAt || null,
             followedUpByName: m.followedUpByName || null,
             followUpNotes: m.followUpNotes || null,
+            canTrackAttendance: Boolean(m.canTrackAttendance),
             invitedByMembershipId: m.invitedByMembershipId || null,
             qrToken: m.qrToken,
             joinedAt: m.joinedAt,

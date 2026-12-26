@@ -9,7 +9,11 @@ import {
   logAudit,
 } from "@/lib/tenant";
 import { moderatePostText } from "@/lib/content-moderation";
-import { parsePostImages, summarizeReactions } from "@/lib/post-utils";
+import {
+  parseCommentReactions,
+  parsePostImages,
+  summarizeReactions,
+} from "@/lib/post-utils";
 
 const createPostSchema = z.object({
   content: z
@@ -22,6 +26,7 @@ const createPostSchema = z.object({
     .default("GENERAL"),
   imageUrl: z.string().trim().max(380000).nullable().optional(),
   imageUrls: z.array(z.string().trim().max(260000)).max(6).optional(),
+  videoUrl: z.string().trim().max(780000).nullable().optional(),
   imageFlagged: z.boolean().optional(),
   // Optional client safety-shield telemetry to record an automatic warning when nude media is blocked
   blockedMediaReason: z.string().trim().max(300).optional(),
@@ -102,6 +107,7 @@ export async function GET(
       content: p.content,
       imageUrl: imgs[0] || null,
       imageUrls: imgs,
+      videoUrl: p.videoUrl || null,
       status: p.status,
       flagReason: p.flagReason,
       isPinned: p.isPinned,
@@ -115,7 +121,9 @@ export async function GET(
         authorId: c.authorId,
         authorName: c.author.fullName,
         authorAvatarUrl: c.author.avatarUrl,
+        parentCommentId: c.parentCommentId || null,
         content: c.content,
+        reactions: parseCommentReactions(c.reactions),
         createdAt: c.createdAt.toISOString(),
       })),
     };
@@ -213,11 +221,37 @@ export async function POST(
     }
 
     const contentText = (parsed.data.content || "").trim();
-    if (!contentText && rawImages.length === 0) {
+    const cleanVideo = parsed.data.videoUrl?.trim() || null;
+    if (!contentText && rawImages.length === 0 && !cleanVideo) {
       return NextResponse.json(
-        { error: "Please write a message or attach at least one photo." },
+        { error: "Please write a message or attach a photo or video." },
         { status: 400 }
       );
+    }
+
+    if (
+      cleanVideo &&
+      !cleanVideo.startsWith("https://") &&
+      !cleanVideo.startsWith("data:video/")
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "Unsupported video link. Please paste an https:// YouTube, Facebook, or MP4 video URL, or upload a short clip.",
+        },
+        { status: 400 }
+      );
+    }
+
+    // Check restricted domains in video links too
+    if (cleanVideo && cleanVideo.startsWith("https://")) {
+      const videoMod = moderatePostText(cleanVideo);
+      if (!videoMod.allowed) {
+        return NextResponse.json(
+          { error: videoMod.reason || "This video link is restricted." },
+          { status: 400 }
+        );
+      }
     }
 
     // 1. Strict Text Content Safety Check (Bisaya, Tagalog, English bad words, NSFW, restricted links)
@@ -264,11 +298,11 @@ export async function POST(
       }
       totalBytes += img.length;
     }
-    if (totalBytes > 820000) {
+    if (totalBytes + (cleanVideo?.length || 0) > 850000) {
       return NextResponse.json(
         {
           error:
-            "Selected photos are too large together. Please upload up to 4 smaller photos.",
+            "Attached media is too large. For longer videos, paste a YouTube or Facebook video link instead!",
         },
         { status: 400 }
       );
@@ -292,6 +326,7 @@ export async function POST(
         content: contentText,
         imageUrl: rawImages[0] || null,
         imageUrls: rawImages.length > 0 ? JSON.stringify(rawImages) : null,
+        videoUrl: cleanVideo,
         status,
         flagReason,
       },
@@ -322,6 +357,7 @@ export async function POST(
           content: created.content,
           imageUrl: rawImages[0] || null,
           imageUrls: rawImages,
+          videoUrl: created.videoUrl || null,
           status: created.status,
           flagReason: created.flagReason,
           isPinned: created.isPinned,

@@ -69,9 +69,12 @@ export async function PATCH(
     }
 
     const membership = await getChurchMembership(church.id, user.id);
-    if (!canManageChurch(membership?.role)) {
+    if (membership?.role !== "OWNER") {
       return NextResponse.json(
-        { error: "Only the Church Owner or Admin can edit church settings." },
+        {
+          error:
+            "Only the Senior Pastor (Church Owner) can edit Church Settings & Branding.",
+        },
         { status: 403 }
       );
     }

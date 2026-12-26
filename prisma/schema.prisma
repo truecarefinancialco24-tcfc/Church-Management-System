@@ -85,6 +85,8 @@ model Church {
   // ACTIVE | FROZEN | ARCHIVED
   accountStatus      String    @default("ACTIVE")
   statusReason       String?
+  // Optional Finance Vault Password (bcrypt hash) set by Senior Pastor
+  financePasswordHash String?
   createdAt          DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -136,6 +138,8 @@ model ChurchMembership {
   lastFollowedUpAt      DateTime?
   followedUpByName      String?
   followUpNotes         String?
+  // Pastor-assigned Attendance Monitoring permission
+  canTrackAttendance    Boolean   @default(false)
   // Inviter / Discipler membership ID for leader downline tree
   invitedByMembershipId String?
   qrToken               String   @unique
@@ -520,6 +524,8 @@ model ChurchPost {
   imageUrl   String?
   // JSON array of compressed image URLs for multi-photo posts
   imageUrls  String?
+  // Optional video URL (YouTube, Facebook, or short uploaded video clip)
+  videoUrl   String?
   // PUBLISHED | PENDING_REVIEW | REMOVED
   status     String   @default("PUBLISHED")
   flagReason String?
@@ -551,11 +557,14 @@ model ChurchPostLike {
 }
 
 model ChurchPostComment {
-  id        String   @id @default(cuid())
-  postId    String
-  authorId  String
-  content   String
-  createdAt DateTime @default(now())
+  id              String   @id @default(cuid())
+  postId          String
+  authorId        String
+  parentCommentId String?
+  content         String
+  // JSON map: { [userId]: "LIKE" | "HEART" | "HUG" | "PRAYER" | "FUNNY" }
+  reactions       String   @default("{}")
+  createdAt       DateTime @default(now())
 
   post   ChurchPost @relation(fields: [postId], references: [id], onDelete: Cascade)
   author User       @relation(fields: [authorId], references: [id], onDelete: Cascade)

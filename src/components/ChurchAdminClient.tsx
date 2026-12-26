@@ -141,8 +141,16 @@ export function ChurchAdminClient({
   initialAuditLogs,
 }: ChurchAdminProps) {
   const router = useRouter();
-  const defaultTab: AdminTab =
-    currentUser.role === "TREASURER" ? "treasury" : "overview";
+  const isStaff =
+    currentUser.role === "OWNER" ||
+    currentUser.role === "ADMIN" ||
+    currentUser.role === "TREASURER" ||
+    currentUser.role === "LEADER";
+  const defaultTab: AdminTab = !isStaff
+    ? "settings"
+    : currentUser.role === "TREASURER"
+      ? "treasury"
+      : "overview";
   const [activeTab, setActiveTab] = useState<AdminTab>(defaultTab);
   const [notice, setNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -482,17 +490,19 @@ export function ChurchAdminClient({
           </div>
 
           <div className="mt-4 flex flex-wrap gap-2">
-            <button
-              onClick={() => setActiveTab("overview")}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
-                activeTab === "overview"
-                  ? "bg-[#e5b454] text-[#090b10]"
-                  : "bg-[#141821] text-slate-300 hover:bg-white/10"
-              }`}
-            >
-              <LayoutDashboard className="h-3.5 w-3.5" />
-              Overview &amp; Events
-            </button>
+            {isStaff && (
+              <button
+                onClick={() => setActiveTab("overview")}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+                  activeTab === "overview"
+                    ? "bg-[#e5b454] text-[#090b10]"
+                    : "bg-[#141821] text-slate-300 hover:bg-white/10"
+                }`}
+              >
+                <LayoutDashboard className="h-3.5 w-3.5" />
+                Overview &amp; Events
+              </button>
+            )}
 
             {permissions.canManageFinance && (
               <button
@@ -513,31 +523,33 @@ export function ChurchAdminClient({
               </button>
             )}
 
-            <button
-              onClick={() => setActiveTab("members")}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
-                activeTab === "members"
-                  ? "bg-[#e5b454] text-[#090b10]"
-                  : "bg-[#141821] text-slate-300 hover:bg-white/10"
-              }`}
-            >
-              <Users className="h-3.5 w-3.5" />
-              Roles &amp; Members ({members.length})
-            </button>
-
-            {permissions.canManageChurch && (
+            {isStaff && (
               <button
-                onClick={() => setActiveTab("settings")}
+                onClick={() => setActiveTab("members")}
                 className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
-                  activeTab === "settings"
+                  activeTab === "members"
                     ? "bg-[#e5b454] text-[#090b10]"
                     : "bg-[#141821] text-slate-300 hover:bg-white/10"
                 }`}
               >
-                <Palette className="h-3.5 w-3.5" />
-                Church Branding
+                <Users className="h-3.5 w-3.5" />
+                Roles &amp; Members ({members.length})
               </button>
             )}
+
+            <button
+              onClick={() => setActiveTab("settings")}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+                activeTab === "settings"
+                  ? "bg-[#e5b454] text-[#090b10]"
+                  : "bg-[#141821] text-slate-300 hover:bg-white/10"
+              }`}
+            >
+              <Palette className="h-3.5 w-3.5" />
+              {permissions.canManageChurch
+                ? "Church Settings & Branding"
+                : "Church Info & Branding (View Only)"}
+            </button>
 
             {(permissions.canManageChurch || permissions.canManageFinance) && (
               <button
@@ -978,6 +990,138 @@ export function ChurchAdminClient({
                   ))}
                 </tbody>
               </table>
+            </div>
+          </div>
+        )}
+
+        {/* VIEW-ONLY CHURCH PROFILE & BRANDING FOR MEMBERS / NON-OWNERS */}
+        {activeTab === "settings" && !permissions.canManageChurch && (
+          <div className="mx-auto max-w-3xl overflow-hidden rounded-3xl border border-white/10 bg-[#141821]">
+            <div className="relative h-40 w-full bg-gradient-to-br from-[#2b2113] via-[#1b1610] to-[#11151f]">
+              {bannerUrl && (
+                <img
+                  src={bannerUrl}
+                  alt={churchName}
+                  className="h-full w-full object-cover"
+                />
+              )}
+              <div className="absolute inset-0 bg-gradient-to-t from-[#141821] via-transparent to-transparent" />
+              <span className="absolute right-4 top-4 rounded-full border border-white/15 bg-black/65 px-3 py-1 text-[10px] font-bold text-slate-200 backdrop-blur-md">
+                View Only • Senior Pastor Only Can Edit
+              </span>
+            </div>
+
+            <div className="space-y-5 px-6 pb-6 pt-2">
+              <div className="flex items-end gap-4">
+                <div className="-mt-12 rounded-full border-4 border-[#141821] bg-[#141821] shadow-xl">
+                  <ChurchEmblem color={primaryColor} logoUrl={logoUrl} size={72} />
+                </div>
+                <div className="pb-1">
+                  <h2 className="text-xl font-extrabold text-white">
+                    {churchName}
+                  </h2>
+                  {tagline && (
+                    <p className="text-xs italic text-[#e5b454]">{tagline}</p>
+                  )}
+                </div>
+              </div>
+
+              {description && (
+                <div className="rounded-2xl border border-white/5 bg-[#0b0e15] p-4">
+                  <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                    About Our Church
+                  </p>
+                  <p className="mt-1 whitespace-pre-line text-xs leading-relaxed text-slate-200">
+                    {description}
+                  </p>
+                </div>
+              )}
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                {vision && (
+                  <div className="rounded-2xl border border-white/5 bg-[#0b0e15] p-4">
+                    <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#e5b454]">
+                      Vision
+                    </p>
+                    <p className="mt-1 whitespace-pre-line text-xs text-slate-200">
+                      {vision}
+                    </p>
+                  </div>
+                )}
+                {mission && (
+                  <div className="rounded-2xl border border-white/5 bg-[#0b0e15] p-4">
+                    <p className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-400">
+                      Mission
+                    </p>
+                    <p className="mt-1 whitespace-pre-line text-xs text-slate-200">
+                      {mission}
+                    </p>
+                  </div>
+                )}
+                {churchGoal && (
+                  <div className="rounded-2xl border border-white/5 bg-[#0b0e15] p-4">
+                    <p className="text-[10px] font-extrabold uppercase tracking-wider text-sky-400">
+                      Church Goal
+                    </p>
+                    <p className="mt-1 whitespace-pre-line text-xs text-slate-200">
+                      {churchGoal}
+                    </p>
+                  </div>
+                )}
+                {coreValues && (
+                  <div className="rounded-2xl border border-white/5 bg-[#0b0e15] p-4">
+                    <p className="text-[10px] font-extrabold uppercase tracking-wider text-purple-400">
+                      Core Values
+                    </p>
+                    <p className="mt-1 whitespace-pre-line text-xs text-slate-200">
+                      {coreValues}
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              <div className="grid gap-3 rounded-2xl border border-white/10 bg-[#0b0e15] p-4 text-xs text-slate-300 sm:grid-cols-2">
+                {serviceSchedule && (
+                  <div>
+                    <p className="text-[10px] font-bold uppercase text-slate-500">
+                      Service Schedule
+                    </p>
+                    <p className="mt-0.5 font-semibold text-white">
+                      {serviceSchedule}
+                    </p>
+                  </div>
+                )}
+                {(address || city) && (
+                  <div>
+                    <p className="text-[10px] font-bold uppercase text-slate-500">
+                      Location
+                    </p>
+                    <p className="mt-0.5 font-semibold text-white">
+                      {[address, city].filter(Boolean).join(", ")}
+                    </p>
+                  </div>
+                )}
+                {contactPhone && (
+                  <div>
+                    <p className="text-[10px] font-bold uppercase text-slate-500">
+                      Church Phone
+                    </p>
+                    <p className="mt-0.5 font-semibold text-white">
+                      {contactPhone}
+                    </p>
+                  </div>
+                )}
+                {contactEmail && (
+                  <div>
+                    <p className="text-[10px] font-bold uppercase text-slate-500">
+                      Church Email
+                    </p>
+                    <p className="mt-0.5 font-semibold text-white">
+                      {contactEmail}
+                    </p>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         )}

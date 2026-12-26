@@ -11,7 +11,11 @@ import {
   getChurchMembership,
 } from "@/lib/tenant";
 import { parseCustomModules } from "@/lib/custom-modules";
-import { parsePostImages, summarizeReactions } from "@/lib/post-utils";
+import {
+  parseCommentReactions,
+  parsePostImages,
+  summarizeReactions,
+} from "@/lib/post-utils";
 import { getSubscriptionLifecycle, normalizePlanTier } from "@/lib/plans";
 import { maybeSendChurchRenewalReminder } from "@/lib/subscription-alerts";
 import { ChurchPortalClient } from "@/components/ChurchPortalClient";
@@ -323,6 +327,7 @@ export default async function ChurchPortalPage({
         planExpiresAt: church.planExpiresAt ? church.planExpiresAt.toISOString() : null,
         accountStatus: church.accountStatus,
         statusReason: church.statusReason,
+        hasFinancePassword: Boolean(church.financePasswordHash),
         customModules,
       }}
       user={
@@ -351,9 +356,16 @@ export default async function ChurchPortalPage({
           : null
       }
       permissions={{
+        isOwner: membership?.role === "OWNER",
         canAccessAdmin: canAccessAdmin(membership?.role),
-        canManageChurch: canManageChurch(membership?.role),
+        canManageChurch: membership?.role === "OWNER",
         canManageFinance: isFinance,
+        canTrackAttendance: Boolean(
+          membership &&
+            (membership.role === "OWNER" ||
+              membership.role === "ADMIN" ||
+              membership.canTrackAttendance)
+        ),
         canPostAnnouncement: canPostAnnouncement(membership?.role),
         canViewPrivatePrayers: seesAllPrivate,
       }}
@@ -380,6 +392,7 @@ export default async function ChurchPortalPage({
           : null,
         followedUpByName: m.followedUpByName,
         followUpNotes: m.followUpNotes,
+        canTrackAttendance: m.canTrackAttendance,
         invitedByMembershipId: m.invitedByMembershipId,
         qrToken: m.qrToken,
         joinedAt: m.joinedAt.toISOString(),
@@ -584,6 +597,7 @@ export default async function ChurchPortalPage({
           content: p.content,
           imageUrl: imgs[0] || null,
           imageUrls: imgs,
+          videoUrl: p.videoUrl || null,
           status: p.status,
           flagReason: p.flagReason,
           isPinned: p.isPinned,
@@ -597,7 +611,9 @@ export default async function ChurchPortalPage({
             authorId: c.authorId,
             authorName: c.author.fullName,
             authorAvatarUrl: c.author.avatarUrl,
+            parentCommentId: c.parentCommentId || null,
             content: c.content,
+            reactions: parseCommentReactions(c.reactions),
             createdAt: c.createdAt.toISOString(),
           })),
         };

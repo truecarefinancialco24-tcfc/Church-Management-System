@@ -32,9 +32,18 @@ export async function POST(
     }
 
     const actor = await getChurchMembership(church.id, user.id);
-    if (!canAccessAdmin(actor?.role)) {
+    const canMonitor = Boolean(
+      actor &&
+        (actor.role === "OWNER" ||
+          actor.role === "ADMIN" ||
+          actor.canTrackAttendance)
+    );
+    if (!canMonitor) {
       return NextResponse.json(
-        { error: "Only Pastors, Admins, and Leaders can scan attendance QR codes." },
+        {
+          error:
+            "Only the Pastor or Pastor-assigned Attendance Monitors can scan attendance QR codes.",
+        },
         { status: 403 }
       );
     }

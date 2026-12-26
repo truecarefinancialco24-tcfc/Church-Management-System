@@ -74,6 +74,7 @@ const updateMemberSchema = z.object({
   discipleshipStage: z.number().int().min(1).max(5).optional(),
   followUpStatus: z.enum(["PENDING", "CONTACTED", "FOLLOWED_UP"]).optional(),
   followUpNotes: z.string().trim().max(500).nullable().optional(),
+  canTrackAttendance: z.boolean().optional(),
   invitedByMembershipId: z.string().trim().max(80).nullable().optional(),
   lifeGroupId: z.string().trim().max(80).nullable().optional(),
   avatarUrl: z.string().trim().max(260000).nullable().optional(),
@@ -455,6 +456,10 @@ export async function PATCH(
           : {}),
         ...(parsed.data.followUpNotes !== undefined
           ? { followUpNotes: parsed.data.followUpNotes || null }
+          : {}),
+        ...(parsed.data.canTrackAttendance !== undefined &&
+        canManageRoles(actorMembership?.role)
+          ? { canTrackAttendance: parsed.data.canTrackAttendance }
           : {}),
         ...(safeInviterId !== undefined
           ? { invitedByMembershipId: safeInviterId }

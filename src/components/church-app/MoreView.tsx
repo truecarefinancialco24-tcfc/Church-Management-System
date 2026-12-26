@@ -1058,7 +1058,7 @@ export function MoreView({
           );
         })}
 
-        {permissions.canAccessAdmin && (
+        {membership && (
           <Link
             href={`/c/${church.slug}/admin`}
             className="flex w-full items-center justify-between px-4 py-3.5 text-left transition hover:bg-white/5"
@@ -1067,10 +1067,14 @@ export function MoreView({
               <Settings className="h-5 w-5 text-[#e5b454]" />
               <div>
                 <p className="text-sm font-bold text-white">
-                  Church Settings &amp; Branding
+                  {permissions.isOwner
+                    ? "Church Settings & Branding"
+                    : "Church Info & Branding"}
                 </p>
                 <p className="text-[11px] text-slate-400">
-                  Manage direct accounts, roles, branding &amp; audit log
+                  {permissions.isOwner
+                    ? "Edit branding, vision, direct accounts & roles (Senior Pastor)"
+                    : "View church profile, vision, schedule & contact info (View Only)"}
                 </p>
               </div>
             </div>

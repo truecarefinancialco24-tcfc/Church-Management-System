@@ -29,7 +29,7 @@ export default async function ChurchAdminPage({
   }
 
   const membership = await getChurchMembership(church.id, user.id);
-  if (!membership || !canAccessAdmin(membership.role)) {
+  if (!membership || membership.memberStatus === "PENDING_APPROVAL") {
     redirect(`/c/${slug}`);
   }
 
@@ -43,7 +43,9 @@ export default async function ChurchAdminPage({
   }
 
   const isFinance = canManageFinance(membership.role);
-  const isChurchManager = canManageChurch(membership.role);
+  // STRICT: Only the Senior Pastor (OWNER) can edit Church Settings & Branding!
+  const isOwner = membership.role === "OWNER";
+  const isChurchManager = isOwner;
 
   const [
     members,

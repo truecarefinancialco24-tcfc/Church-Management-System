@@ -7,12 +7,18 @@ import {
   Clock,
   Copy,
   Download,
+  Eye,
+  EyeOff,
   HeartHandshake,
+  KeyRound,
   Loader2,
+  Lock,
   Plus,
   Printer,
   Receipt,
   ShieldCheck,
+  Unlock,
+  X,
   XCircle,
 } from "lucide-react";
 import { downloadCsv } from "@/lib/csv";
@@ -34,29 +40,50 @@ interface FinancesViewProps {
   church: ChurchInfo;
   userName: string;
   canManageFinance: boolean;
+  isOwner?: boolean;
   channels: GivingChannelItem[];
   funds: GivingFundItem[];
   donations: DonationItem[];
   expenses: ExpenseItem[];
   onDonationsChange: (next: DonationItem[]) => void;
   onExpensesChange: (next: ExpenseItem[]) => void;
+  onFinanceLockChange?: (hasPassword: boolean) => void;
 }
 
 export function FinancesView({
   church,
   userName,
   canManageFinance,
+  isOwner = false,
   channels,
   funds,
   donations,
   expenses,
   onDonationsChange,
   onExpensesChange,
+  onFinanceLockChange,
 }: FinancesViewProps) {
   const [subTab, setSubTab] = useState<"overview" | "expenses" | "give" | "verify">(
     canManageFinance ? "overview" : "give"
   );
   const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  // Finance Vault Password Lock state
+  const [vaultUnlocked, setVaultUnlocked] = useState(!church.hasFinancePassword);
+  const [unlockInput, setUnlockInput] = useState("");
+  const [showVaultPass, setShowVaultPass] = useState(false);
+  const [unlocking, setUnlocking] = useState(false);
+  const [unlockError, setUnlockError] = useState<string | null>(null);
+  const [viewingPublicGiveOnly, setViewingPublicGiveOnly] = useState(false);
+
+  // Senior Pastor Set / Update Finance Password Modal
+  const [showLockModal, setShowLockModal] = useState(false);
+  const [currentLockPass, setCurrentLockPass] = useState("");
+  const [newLockPass, setNewLockPass] = useState("");
+  const [confirmLockPass, setConfirmLockPass] = useState("");
+  const [savingLock, setSavingLock] = useState(false);
+  const [lockError, setLockError] = useState<string | null>(null);
+  const [lockNotice, setLockNotice] = useState<string | null>(null);
 
   // Direct Give form
   const [selectedChannelId, setSelectedChannelId] = useState(channels[0]?.id || "");
@@ -266,21 +293,241 @@ export function FinancesView({
     );
   }
 
+  async function handleUnlockVault(e: React.FormEvent) {
+    e.preventDefault();
+    setUnlocking(true);
+    setUnlockError(null);
+    try {
+      const res = await fetch(`/api/churches/${church.slug}/giving/lock`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "UNLOCK", password: unlockInput }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setUnlockError(data.error || "Incorrect Finance Vault password.");
+      } else {
+        setVaultUnlocked(true);
+        setUnlockInput("");
+        setViewingPublicGiveOnly(false);
+      }
+    } finally {
+      setUnlocking(false);
+    }
+  }
+
+  async function handleSetFinancePassword(e: React.FormEvent) {
+    e.preventDefault();
+    setLockError(null);
+    if (newLockPass.length < 4) {
+      setLockError("Finance password must be at least 4 characters.");
+      return;
+    }
+    if (newLockPass !== confirmLockPass) {
+      setLockError("Passwords do not match.");
+      return;
+    }
+    setSavingLock(true);
+    try {
+      const res = await fetch(`/api/churches/${church.slug}/giving/lock`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "SET_PASSWORD",
+          password: newLockPass,
+          ...(church.hasFinancePassword
+            ? { currentPassword: currentLockPass }
+            : {}),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setLockError(data.error || "Could not save Finance password.");
+      } else {
+        onFinanceLockChange?.(true);
+        setVaultUnlocked(true);
+        setCurrentLockPass("");
+        setNewLockPass("");
+        setConfirmLockPass("");
+        setShowLockModal(false);
+        setLockNotice("Finance Vault password active! Finances are now locked with your password.");
+        setTimeout(() => setLockNotice(null), 4000);
+      }
+    } finally {
+      setSavingLock(false);
+    }
+  }
+
+  async function handleRemoveFinancePassword() {
+    if (!currentLockPass) {
+      setLockError("Enter your current Finance password first to remove the lock.");
+      return;
+    }
+    setSavingLock(true);
+    setLockError(null);
+    try {
+      const res = await fetch(`/api/churches/${church.slug}/giving/lock`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "REMOVE_PASSWORD",
+          currentPassword: currentLockPass,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setLockError(data.error || "Could not remove Finance password.");
+      } else {
+        onFinanceLockChange?.(false);
+        setVaultUnlocked(true);
+        setCurrentLockPass("");
+        setNewLockPass("");
+        setConfirmLockPass("");
+        setShowLockModal(false);
+        setLockNotice("Finance Vault password removed.");
+        setTimeout(() => setLockNotice(null), 3500);
+      }
+    } finally {
+      setSavingLock(false);
+    }
+  }
+
+  // FINANCE VAULT PASSWORD GATE (Blocks totals, expenses & ledger until unlocked!)
+  if (
+    canManageFinance &&
+    church.hasFinancePassword &&
+    !vaultUnlocked &&
+    !viewingPublicGiveOnly
+  ) {
+    return (
+      <div className="mx-auto max-w-md space-y-4 py-4">
+        <div className="rounded-3xl border border-[#e5b454]/40 bg-gradient-to-b from-[#1a160f] to-[#141821] p-6 text-center shadow-2xl space-y-4">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#e5b454]/15 text-[#e5b454] ring-1 ring-[#e5b454]/40">
+            <Lock className="h-7 w-7" />
+          </div>
+          <div>
+            <h2 className="text-lg font-extrabold text-white">
+              Church Finance Vault Locked
+            </h2>
+            <p className="mt-1 text-xs text-slate-400">
+              Enter the <strong className="text-[#e5b454]">{church.name}</strong> Finance Password to view income, expenses, giving records, and verification controls.
+            </p>
+          </div>
+
+          {unlockError && (
+            <div className="rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-2 text-xs text-rose-200">
+              {unlockError}
+            </div>
+          )}
+
+          <form onSubmit={handleUnlockVault} className="space-y-3">
+            <div className="relative">
+              <KeyRound className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+              <input
+                type={showVaultPass ? "text" : "password"}
+                required
+                autoFocus
+                value={unlockInput}
+                onChange={(e) => setUnlockInput(e.target.value)}
+                placeholder="Enter Finance Password..."
+                className="w-full rounded-xl border border-white/15 bg-[#0b0e15] py-3 pl-10 pr-10 text-sm text-white outline-none focus:border-[#e5b454]"
+              />
+              <button
+                type="button"
+                onClick={() => setShowVaultPass(!showVaultPass)}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+              >
+                {showVaultPass ? (
+                  <EyeOff className="h-4 w-4" />
+                ) : (
+                  <Eye className="h-4 w-4" />
+                )}
+              </button>
+            </div>
+
+            <button
+              type="submit"
+              disabled={unlocking}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#f0c76e] to-[#d49a35] py-3 text-sm font-extrabold text-[#090b10] shadow-md hover:brightness-110 disabled:opacity-50"
+            >
+              {unlocking ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Unlock className="h-4 w-4" />
+              )}
+              Unlock Church Finances
+            </button>
+          </form>
+
+          <button
+            type="button"
+            onClick={() => {
+              setViewingPublicGiveOnly(true);
+              setSubTab("give");
+            }}
+            className="text-xs font-bold text-slate-400 hover:text-[#e5b454]"
+          >
+            Just sending a Tithe/Offering? Open Direct Giving →
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const showTreasuryControls =
+    canManageFinance && (!church.hasFinancePassword || vaultUnlocked);
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-xl font-extrabold text-white">
-            {canManageFinance ? "Finances" : "Direct Giving"}
+            {showTreasuryControls ? "Finances" : "Direct Giving"}
           </h2>
-          {!canManageFinance && (
+          {!showTreasuryControls && (
             <p className="text-[11px] text-slate-400">
-              Church treasury totals &amp; expenses are private to the Senior Pastor &amp; Finance Team.
+              {canManageFinance
+                ? "Finance Vault is locked — tap Unlock Vault to view totals & expenses."
+                : "Church treasury totals & expenses are private to the Senior Pastor & Finance Team."}
             </p>
           )}
         </div>
-        <div className="flex items-center gap-2 no-print">
-          {canManageFinance && (
+        <div className="flex flex-wrap items-center gap-2 no-print">
+          {canManageFinance && church.hasFinancePassword && !vaultUnlocked && (
+            <button
+              onClick={() => setViewingPublicGiveOnly(false)}
+              className="inline-flex items-center gap-1 rounded-xl bg-[#e5b454] px-3 py-1.5 text-xs font-extrabold text-[#090b10]"
+            >
+              <Unlock className="h-3.5 w-3.5" />
+              Unlock Vault
+            </button>
+          )}
+          {showTreasuryControls && isOwner && (
+            <button
+              onClick={() => {
+                setLockError(null);
+                setCurrentLockPass("");
+                setNewLockPass("");
+                setConfirmLockPass("");
+                setShowLockModal(true);
+              }}
+              className="inline-flex items-center gap-1 rounded-xl border border-[#e5b454]/45 bg-[#e5b454]/15 px-2.5 py-1.5 text-xs font-extrabold text-[#e5b454] hover:bg-[#e5b454]/25"
+            >
+              <Lock className="h-3.5 w-3.5" />
+              {church.hasFinancePassword ? "Finance Password" : "Set Finance Password"}
+            </button>
+          )}
+          {showTreasuryControls && church.hasFinancePassword && (
+            <button
+              onClick={() => setVaultUnlocked(false)}
+              className="inline-flex items-center gap-1 rounded-xl border border-rose-500/40 bg-rose-500/15 px-2.5 py-1.5 text-xs font-bold text-rose-300 hover:bg-rose-500/25"
+              title="Lock Finance Vault now"
+            >
+              <Lock className="h-3.5 w-3.5" />
+              Lock
+            </button>
+          )}
+          {showTreasuryControls && (
             <>
               <button
                 onClick={handleExportFinancesCsv}
@@ -305,8 +552,94 @@ export function FinancesView({
         </div>
       </div>
 
+      {lockNotice && (
+        <div className="rounded-2xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-2.5 text-xs font-bold text-emerald-300">
+          {lockNotice}
+        </div>
+      )}
+
+      {/* SENIOR PASTOR SET / CHANGE FINANCE VAULT PASSWORD MODAL */}
+      {showLockModal && isOwner && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+          <form
+            onSubmit={handleSetFinancePassword}
+            className="w-full max-w-md space-y-3.5 rounded-3xl border border-[#e5b454]/40 bg-[#121620] p-6"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="flex items-center gap-2 text-base font-extrabold text-white">
+                <Lock className="h-4 w-4 text-[#e5b454]" />
+                {church.hasFinancePassword
+                  ? "Update Finance Vault Password"
+                  : "Set Finance Vault Password"}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowLockModal(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-white/10"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-400">
+              Protect {church.name}&apos;s Tithes, Offerings, Expenses &amp; Financial Ledger with a separate Finance Password known only to you and authorized Treasurers.
+            </p>
+            {lockError && (
+              <div className="rounded-xl bg-rose-500/15 p-2.5 text-xs text-rose-300">
+                {lockError}
+              </div>
+            )}
+            {church.hasFinancePassword && (
+              <input
+                type="password"
+                required
+                value={currentLockPass}
+                onChange={(e) => setCurrentLockPass(e.target.value)}
+                placeholder="Current Finance Password *"
+                className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3.5 py-2.5 text-xs text-white outline-none focus:border-[#e5b454]"
+              />
+            )}
+            <input
+              type="password"
+              required
+              minLength={4}
+              value={newLockPass}
+              onChange={(e) => setNewLockPass(e.target.value)}
+              placeholder="New Finance Password (min 4 characters) *"
+              className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3.5 py-2.5 text-xs text-white outline-none focus:border-[#e5b454]"
+            />
+            <input
+              type="password"
+              required
+              minLength={4}
+              value={confirmLockPass}
+              onChange={(e) => setConfirmLockPass(e.target.value)}
+              placeholder="Confirm New Finance Password *"
+              className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3.5 py-2.5 text-xs text-white outline-none focus:border-[#e5b454]"
+            />
+            <button
+              type="submit"
+              disabled={savingLock}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#e5b454] py-3 text-sm font-extrabold text-[#090b10]"
+            >
+              {savingLock && <Loader2 className="h-4 w-4 animate-spin" />}
+              Save Finance Password
+            </button>
+            {church.hasFinancePassword && (
+              <button
+                type="button"
+                disabled={savingLock}
+                onClick={handleRemoveFinancePassword}
+                className="w-full rounded-xl border border-rose-500/35 py-2 text-xs font-bold text-rose-400 hover:bg-rose-500/10"
+              >
+                Remove Finance Password Lock
+              </button>
+            )}
+          </form>
+        </div>
+      )}
+
       {/* Income vs Expenses Dual Cards (Mockup Screen 8) */}
-      {canManageFinance && (
+      {showTreasuryControls && (
         <div className="grid grid-cols-2 gap-3">
           <div className="rounded-2xl bg-gradient-to-br from-[#128a53] to-[#0b6139] p-4 text-white shadow-lg">
             <p className="text-xs font-semibold text-emerald-100">Total Income</p>
@@ -325,7 +658,7 @@ export function FinancesView({
 
       {/* Sub-Tabs */}
       <div className="flex gap-2 overflow-x-auto pb-1">
-        {canManageFinance && (
+        {showTreasuryControls && (
           <button
             onClick={() => setSubTab("overview")}
             className={`shrink-0 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
@@ -347,7 +680,7 @@ export function FinancesView({
         >
           Give Directly
         </button>
-        {canManageFinance && (
+        {showTreasuryControls && (
           <>
             <button
               onClick={() => setSubTab("expenses")}
@@ -374,7 +707,7 @@ export function FinancesView({
       </div>
 
       {/* OVERVIEW: Weekly Bar Chart + Category Breakdown (Mockup Screen 8) */}
-      {subTab === "overview" && canManageFinance && (
+      {subTab === "overview" && showTreasuryControls && (
         <div className="space-y-4">
           <div className="rounded-3xl border border-white/10 bg-[#141821] p-5">
             <p className="mb-4 text-xs font-bold uppercase tracking-wider text-slate-400">
@@ -564,7 +897,7 @@ export function FinancesView({
       )}
 
       {/* EXPENSES TAB */}
-      {subTab === "expenses" && canManageFinance && (
+      {subTab === "expenses" && showTreasuryControls && (
         <div className="space-y-4">
           <form
             onSubmit={handleAddExpense}
@@ -646,7 +979,7 @@ export function FinancesView({
       )}
 
       {/* VERIFY QUEUE TAB */}
-      {subTab === "verify" && canManageFinance && (
+      {subTab === "verify" && showTreasuryControls && (
         <div className="space-y-2.5">
           {donations.map((d) => (
             <div

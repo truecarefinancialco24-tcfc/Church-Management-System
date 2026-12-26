@@ -11,17 +11,22 @@ import {
   Pin,
   Radio,
   RefreshCw,
+  Reply,
   Send,
   Share2,
   ShieldAlert,
   ShieldCheck,
   ThumbsUp,
   Trash2,
+  Video,
   X,
   XCircle,
 } from "lucide-react";
 import { formatDateTime } from "@/lib/format";
-import { moderatePostText } from "@/lib/content-moderation";
+import {
+  checkImageFileNameSafety,
+  moderatePostText,
+} from "@/lib/content-moderation";
 import { scanImageForSafety } from "@/lib/image-safety";
 import { compressImageFile } from "@/lib/image-compress";
 import {
@@ -123,6 +128,9 @@ export function ChurchFeedSection({
   const [photoUrls, setPhotoUrls] = useState<string[]>([]);
   const [photoFlagged, setPhotoFlagged] = useState(false);
   const [scanningPhoto, setScanningPhoto] = useState(false);
+  const [showVideoPanel, setShowVideoPanel] = useState(false);
+  const [videoUrlDraft, setVideoUrlDraft] = useState("");
+  const [videoFileName, setVideoFileName] = useState<string | null>(null);
   const [posting, setPosting] = useState(false);
   const [composerError, setComposerError] = useState<string | null>(null);
   const [composerNotice, setComposerNotice] = useState<string | null>(null);
@@ -134,6 +142,12 @@ export function ChurchFeedSection({
   const [reactionPickerPostId, setReactionPickerPostId] = useState<
     string | null
   >(null);
+  const [commentReactionPickerId, setCommentReactionPickerId] = useState<
+    string | null
+  >(null);
+  const [replyingToByPost, setReplyingToByPost] = useState<
+    Record<string, { commentId: string; authorName: string } | null>
+  >({});
   const [shareToastPostId, setShareToastPostId] = useState<string | null>(null);
 
   // Full-screen photo lightbox state
@@ -299,8 +313,11 @@ export function ChurchFeedSection({
     setComposerNotice(null);
 
     const trimmed = content.trim();
-    if (!trimmed && photoUrls.length === 0) {
-      setComposerError("Please write a message or attach at least one photo.");
+    const cleanVideo = videoUrlDraft.trim() || null;
+    if (!trimmed && photoUrls.length === 0 && !cleanVideo) {
+      setComposerError(
+        "Please write a message or attach a photo or video."
+      );
       return;
     }
 
@@ -325,6 +342,7 @@ export function ChurchFeedSection({
           content: trimmed,
           postType,
           imageUrls: photoUrls,
+          videoUrl: cleanVideo,
           imageFlagged: photoFlagged,
         }),
       });
@@ -336,6 +354,9 @@ export function ChurchFeedSection({
         setContent("");
         setPhotoUrls([]);
         setPhotoFlagged(false);
+        setVideoUrlDraft("");
+        setVideoFileName(null);
+        setShowVideoPanel(false);
         setPostType("GENERAL");
         if (data.pendingReview) {
           setComposerNotice(
@@ -428,13 +449,17 @@ export function ChurchFeedSection({
 
     setSendingCommentId(postId);
     setCommentError((prev) => ({ ...prev, [postId]: "" }));
+    const replyTarget = replyingToByPost[postId] || null;
     try {
       const res = await fetch(
         `/api/churches/${churchSlug}/posts/${postId}/comments`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ content: draft }),
+          body: JSON.stringify({
+            content: draft,
+            parentCommentId: replyTarget?.commentId || null,
+          }),
         }
       );
       const data = await res.json();
@@ -452,10 +477,75 @@ export function ChurchFeedSection({
           )
         );
         setCommentDrafts((prev) => ({ ...prev, [postId]: "" }));
+        setReplyingToByPost((prev) => ({ ...prev, [postId]: null }));
       }
     } finally {
       setSendingCommentId(null);
     }
+  }
+
+  async function handleReactComment(
+    postId: string,
+    commentId: string,
+    reaction: ReactionType
+  ) {
+    if (!isMember) return;
+    setCommentReactionPickerId(null);
+    const res = await fetch(
+      `/api/churches/${churchSlug}/posts/${postId}/comments`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ commentId, reaction }),
+      }
+    );
+    if (res.ok) {
+      const data = await res.json();
+      onPostsChange(
+        posts.map((p) =>
+          p.id === postId
+            ? {
+                ...p,
+                comments: p.comments.map((c) =>
+                  c.id === commentId
+                    ? { ...c, reactions: data.reactions || {} }
+                    : c
+                ),
+              }
+            : p
+        )
+      );
+    }
+  }
+
+  function handleSelectVideoFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setComposerError(null);
+    const nameSafe = checkImageFileNameSafety(file.name);
+    if (!nameSafe.allowed) {
+      setComposerError(
+        "This video file was blocked by the Church Safety Filter."
+      );
+      e.target.value = "";
+      return;
+    }
+    if (file.size > 550 * 1024) {
+      setComposerError(
+        "Direct video clips must be under 550 KB. For longer HD videos, paste a YouTube or Facebook video link below!"
+      );
+      e.target.value = "";
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setVideoUrlDraft(reader.result);
+        setVideoFileName(file.name);
+      }
+    };
+    reader.readAsDataURL(file);
+    e.target.value = "";
   }
 
   async function handleModeratePost(
@@ -730,9 +820,63 @@ export function ChurchFeedSection({
             </div>
           )}
 
-          {/* Action Bar: Multi-Photos | Go Live | Safety Badge | Post */}
+          {/* Optional Video Attachment Panel (Upload Short Clip OR Paste YouTube/FB/MP4 Link) */}
+          {showVideoPanel && (
+            <div className="rounded-2xl border border-sky-400/30 bg-[#0b0e15] p-3 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <p className="flex items-center gap-1.5 text-[11px] font-extrabold text-sky-300">
+                  <Video className="h-3.5 w-3.5" />
+                  Attach Video to Post
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowVideoPanel(false);
+                    setVideoUrlDraft("");
+                    setVideoFileName(null);
+                  }}
+                  className="rounded-lg p-1 text-slate-400 hover:bg-white/10"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              <input
+                type="url"
+                value={
+                  videoUrlDraft.startsWith("data:video/") ? "" : videoUrlDraft
+                }
+                onChange={(e) => {
+                  setVideoUrlDraft(e.target.value);
+                  setVideoFileName(null);
+                }}
+                placeholder="Paste YouTube, Facebook Video, or MP4 link (any length HD)..."
+                className="w-full rounded-xl border border-white/10 bg-[#141821] px-3 py-2 text-xs text-white placeholder:text-slate-500 outline-none focus:border-sky-400"
+              />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/10 bg-[#141821] px-3 py-1.5 text-[11px] font-bold text-slate-200 hover:border-sky-400">
+                  <Video className="h-3.5 w-3.5 text-sky-400" />
+                  {videoFileName
+                    ? `Clip: ${videoFileName}`
+                    : "Or Upload Short Clip (≤550KB)"}
+                  <input
+                    type="file"
+                    accept="video/mp4,video/webm,video/quicktime"
+                    onChange={handleSelectVideoFile}
+                    className="hidden"
+                  />
+                </label>
+                {videoUrlDraft && (
+                  <span className="text-[10px] font-bold text-emerald-400">
+                    ✓ Video ready to post
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Action Bar: Multi-Photos | Video | Go Live | Safety Badge | Post */}
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2.5">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <label
                 className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/10 bg-[#0b0e15] px-3 py-1.5 text-[11px] font-bold text-slate-200 hover:border-[#e5b454]/50 ${
                   photoUrls.length >= MAX_PHOTOS_PER_POST ? "opacity-50" : ""
@@ -747,7 +891,7 @@ export function ChurchFeedSection({
                   ? "Scanning..."
                   : photoUrls.length > 0
                     ? `Photos (${photoUrls.length}/${MAX_PHOTOS_PER_POST})`
-                    : "Photos (up to 4)"}
+                    : "Photos"}
                 <input
                   type="file"
                   accept="image/*"
@@ -757,6 +901,19 @@ export function ChurchFeedSection({
                   className="hidden"
                 />
               </label>
+
+              <button
+                type="button"
+                onClick={() => setShowVideoPanel((prev) => !prev)}
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-[11px] font-bold transition ${
+                  showVideoPanel || videoUrlDraft
+                    ? "border-sky-400 bg-sky-500/20 text-sky-300"
+                    : "border-white/10 bg-[#0b0e15] text-slate-200 hover:border-sky-400/50"
+                }`}
+              >
+                <Video className="h-3.5 w-3.5 text-sky-400" />
+                Video
+              </button>
 
               {canGoLive && hasLiveSermons && (
                 <button
@@ -783,7 +940,9 @@ export function ChurchFeedSection({
                 disabled={
                   posting ||
                   scanningPhoto ||
-                  (!content.trim() && photoUrls.length === 0)
+                  (!content.trim() &&
+                    photoUrls.length === 0 &&
+                    !videoUrlDraft.trim())
                 }
                 className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#f0c76e] to-[#d49a35] px-4 py-1.5 text-xs font-extrabold text-[#090b10] disabled:opacity-50"
               >
@@ -1044,6 +1203,43 @@ export function ChurchFeedSection({
                   </div>
                 )}
 
+                {/* Post Video Player (Uploaded Clip OR YouTube/FB/MP4 Embed!) */}
+                {post.videoUrl && (
+                  <div className="border-y border-white/5 bg-black">
+                    {post.videoUrl.startsWith("data:video/") ||
+                    /\.(mp4|webm|mov)(\?|$)/i.test(post.videoUrl) ? (
+                      <video
+                        src={post.videoUrl}
+                        controls
+                        playsInline
+                        className="max-h-96 w-full bg-black"
+                      />
+                    ) : getEmbedUrl(post.videoUrl) ? (
+                      <div className="aspect-video w-full">
+                        <iframe
+                          src={getEmbedUrl(post.videoUrl)!}
+                          title={`${post.authorName} video`}
+                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                          allowFullScreen
+                          className="h-full w-full border-0"
+                        />
+                      </div>
+                    ) : (
+                      <div className="p-4 text-center">
+                        <a
+                          href={post.videoUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500 px-4 py-2 text-xs font-extrabold text-[#090b10]"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" />
+                          Watch Shared Video
+                        </a>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {/* Facebook-Style Multi-Photo Grid (Click ANY photo to open Full-Screen Lightbox!) */}
                 {postImages.length > 0 && (
                   <div className="border-y border-white/5 bg-black">
@@ -1270,7 +1466,7 @@ export function ChurchFeedSection({
                   </div>
                 </div>
 
-                {/* Comments Drawer */}
+                {/* Comments Drawer (Facebook-Style with Comment Reactions & Nested Replies!) */}
                 {commentsOpen && (
                   <div className="rounded-b-3xl border-t border-white/10 bg-[#0d1119] p-3.5 space-y-3">
                     {post.comments.length === 0 ? (
@@ -1278,50 +1474,172 @@ export function ChurchFeedSection({
                         No comments yet. Write an encouraging reply!
                       </p>
                     ) : (
-                      <div className="space-y-2">
-                        {post.comments.map((c) => (
-                          <div
-                            key={c.id}
-                            className="flex items-start gap-2.5 rounded-2xl bg-[#141821] px-3 py-2"
-                          >
-                            <button
-                              type="button"
-                              onClick={() => onViewMemberProfile?.(c.authorId)}
-                              className="shrink-0"
-                            >
-                              {c.authorAvatarUrl ? (
-                                <img
-                                  src={c.authorAvatarUrl}
-                                  alt={c.authorName}
-                                  className="mt-0.5 h-7 w-7 rounded-full object-cover"
-                                />
-                              ) : (
-                                <div className="mt-0.5 flex h-7 w-7 items-center justify-center rounded-full bg-white/10 text-[10px] font-extrabold text-[#e5b454]">
-                                  {c.authorName.slice(0, 2).toUpperCase()}
-                                </div>
-                              )}
-                            </button>
-                            <div className="min-w-0 flex-1">
-                              <p className="text-[11px] font-bold text-white">
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    onViewMemberProfile?.(c.authorId)
-                                  }
-                                  className="hover:text-[#e5b454]"
+                      <div className="space-y-2.5">
+                        {post.comments
+                          .filter((c) => !c.parentCommentId)
+                          .map((c) => {
+                            const replies = post.comments.filter(
+                              (r) => r.parentCommentId === c.id
+                            );
+                            const renderCommentBubble = (
+                              item: typeof c,
+                              isReply: boolean
+                            ) => {
+                              const rxMap = item.reactions || {};
+                              const rxValues = Object.values(rxMap);
+                              const myCommentRx =
+                                currentUserId && rxMap[currentUserId]
+                                  ? REACTION_META[rxMap[currentUserId]]
+                                  : null;
+                              const pickerVisible =
+                                commentReactionPickerId === item.id;
+
+                              return (
+                                <div
+                                  key={item.id}
+                                  className={`relative flex items-start gap-2 ${
+                                    isReply ? "ml-8" : ""
+                                  }`}
                                 >
-                                  {c.authorName}
-                                </button>{" "}
-                                <span className="font-normal text-[10px] text-slate-500">
-                                  • {formatDateTime(c.createdAt)}
-                                </span>
-                              </p>
-                              <p className="mt-0.5 text-xs text-slate-200">
-                                {c.content}
-                              </p>
-                            </div>
-                          </div>
-                        ))}
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      onViewMemberProfile?.(item.authorId)
+                                    }
+                                    className="shrink-0"
+                                  >
+                                    {item.authorAvatarUrl ? (
+                                      <img
+                                        src={item.authorAvatarUrl}
+                                        alt={item.authorName}
+                                        className={`mt-0.5 rounded-full object-cover ${
+                                          isReply ? "h-6 w-6" : "h-7 w-7"
+                                        }`}
+                                      />
+                                    ) : (
+                                      <div
+                                        className={`mt-0.5 flex items-center justify-center rounded-full bg-white/10 text-[10px] font-extrabold text-[#e5b454] ${
+                                          isReply ? "h-6 w-6" : "h-7 w-7"
+                                        }`}
+                                      >
+                                        {item.authorName
+                                          .slice(0, 2)
+                                          .toUpperCase()}
+                                      </div>
+                                    )}
+                                  </button>
+
+                                  <div className="min-w-0 flex-1 space-y-1">
+                                    <div className="relative rounded-2xl bg-[#141821] px-3 py-2">
+                                      <p className="text-[11px] font-bold text-white">
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            onViewMemberProfile?.(item.authorId)
+                                          }
+                                          className="hover:text-[#e5b454]"
+                                        >
+                                          {item.authorName}
+                                        </button>{" "}
+                                        <span className="font-normal text-[10px] text-slate-500">
+                                          • {formatDateTime(item.createdAt)}
+                                        </span>
+                                      </p>
+                                      <p className="mt-0.5 text-xs text-slate-200">
+                                        {item.content}
+                                      </p>
+
+                                      {rxValues.length > 0 && (
+                                        <span className="mt-1 inline-flex items-center gap-0.5 rounded-full border border-white/10 bg-[#0b0e15] px-1.5 py-0.5 text-[10px] text-slate-300">
+                                          {Array.from(new Set(rxValues))
+                                            .slice(0, 3)
+                                            .map((r) => (
+                                              <span key={r}>
+                                                {REACTION_META[r].emoji}
+                                              </span>
+                                            ))}
+                                          <span className="ml-0.5 font-bold">
+                                            {rxValues.length}
+                                          </span>
+                                        </span>
+                                      )}
+                                    </div>
+
+                                    {/* Comment Actions: React | Reply */}
+                                    {isMember && (
+                                      <div className="relative flex items-center gap-3 pl-2 text-[10px] font-bold text-slate-400">
+                                        {pickerVisible && (
+                                          <div className="absolute -top-11 left-0 z-20 flex items-center gap-1 rounded-full border border-[#e5b454]/40 bg-[#0d111a] px-2 py-1 shadow-xl">
+                                            {REACTION_TYPES.map((r) => (
+                                              <button
+                                                key={r}
+                                                type="button"
+                                                onClick={() =>
+                                                  handleReactComment(
+                                                    post.id,
+                                                    item.id,
+                                                    r
+                                                  )
+                                                }
+                                                className="rounded-full px-1 text-base transition hover:scale-125"
+                                                title={REACTION_META[r].label}
+                                              >
+                                                {REACTION_META[r].emoji}
+                                              </button>
+                                            ))}
+                                          </div>
+                                        )}
+
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setCommentReactionPickerId(
+                                              pickerVisible ? null : item.id
+                                            )
+                                          }
+                                          className={
+                                            myCommentRx
+                                              ? myCommentRx.colorClass
+                                              : "hover:text-white"
+                                          }
+                                        >
+                                          {myCommentRx
+                                            ? `${myCommentRx.emoji} ${myCommentRx.label}`
+                                            : "React"}
+                                        </button>
+
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setReplyingToByPost((prev) => ({
+                                              ...prev,
+                                              [post.id]: {
+                                                commentId: item.id,
+                                                authorName: item.authorName,
+                                              },
+                                            }))
+                                          }
+                                          className="inline-flex items-center gap-1 hover:text-[#e5b454]"
+                                        >
+                                          <Reply className="h-3 w-3" />
+                                          Reply
+                                        </button>
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            };
+
+                            return (
+                              <div key={c.id} className="space-y-2">
+                                {renderCommentBubble(c, false)}
+                                {replies.map((r) =>
+                                  renderCommentBubble(r, true)
+                                )}
+                              </div>
+                            );
+                          })}
                       </div>
                     )}
 
@@ -1329,6 +1647,29 @@ export function ChurchFeedSection({
                       <p className="text-[11px] font-semibold text-rose-300">
                         {commentError[post.id]}
                       </p>
+                    )}
+
+                    {replyingToByPost[post.id] && (
+                      <div className="flex items-center justify-between rounded-xl border border-[#e5b454]/30 bg-[#141821] px-3 py-1.5 text-[11px]">
+                        <span className="text-slate-300">
+                          Replying to{" "}
+                          <strong className="text-[#e5b454]">
+                            {replyingToByPost[post.id]?.authorName}
+                          </strong>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setReplyingToByPost((prev) => ({
+                              ...prev,
+                              [post.id]: null,
+                            }))
+                          }
+                          className="text-slate-400 hover:text-white"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     )}
 
                     {isMember && (
@@ -1345,7 +1686,11 @@ export function ChurchFeedSection({
                               [post.id]: e.target.value,
                             }))
                           }
-                          placeholder="Write an encouraging comment..."
+                          placeholder={
+                            replyingToByPost[post.id]
+                              ? `Reply to ${replyingToByPost[post.id]?.authorName}...`
+                              : "Write an encouraging comment..."
+                          }
                           className="flex-1 rounded-xl border border-white/10 bg-[#141821] px-3 py-2 text-xs text-white placeholder:text-slate-500 outline-none focus:border-[#e5b454]"
                         />
                         <button

@@ -3,16 +3,22 @@
 import { useState } from "react";
 import {
   Baby,
+  Check,
   ChevronLeft,
   ChevronRight,
   Download,
+  Loader2,
   QrCode,
   Search,
+  ShieldCheck,
   Sparkles,
   User,
+  UserCheck,
   Users,
+  X,
 } from "lucide-react";
 import { downloadCsv } from "@/lib/csv";
+import { ROLE_LABELS } from "@/lib/format";
 import { QrScannerModal } from "./QrScannerModal";
 import { AttendanceItem, MemberItem } from "./types";
 
@@ -21,7 +27,9 @@ interface AttendanceViewProps {
   members: MemberItem[];
   records: AttendanceItem[];
   canManage: boolean;
+  canAssignMonitors?: boolean;
   onRecordsChange: (next: AttendanceItem[]) => void;
+  onMembersChange?: (next: MemberItem[]) => void;
 }
 
 const SERVICE_TYPES = [
@@ -51,7 +59,9 @@ export function AttendanceView({
   members,
   records,
   canManage,
+  canAssignMonitors = false,
   onRecordsChange,
+  onMembersChange,
 }: AttendanceViewProps) {
   const latestDate =
     records.length > 0
@@ -66,6 +76,36 @@ export function AttendanceView({
   const [search, setSearch] = useState("");
   const [savingId, setSavingId] = useState<string | null>(null);
   const [showScanner, setShowScanner] = useState(false);
+  const [showMonitorsModal, setShowMonitorsModal] = useState(false);
+  const [monitorSearch, setMonitorSearch] = useState("");
+  const [togglingMonitorId, setTogglingMonitorId] = useState<string | null>(
+    null
+  );
+
+  async function handleToggleMonitor(member: MemberItem) {
+    if (!canAssignMonitors) return;
+    setTogglingMonitorId(member.id);
+    const nextVal = !member.canTrackAttendance;
+    try {
+      const res = await fetch(`/api/churches/${churchSlug}/members`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          membershipId: member.id,
+          canTrackAttendance: nextVal,
+        }),
+      });
+      if (res.ok) {
+        onMembersChange?.(
+          members.map((m) =>
+            m.id === member.id ? { ...m, canTrackAttendance: nextVal } : m
+          )
+        );
+      }
+    } finally {
+      setTogglingMonitorId(null);
+    }
+  }
 
   function handleExportCsv() {
     downloadCsv(
@@ -148,8 +188,28 @@ export function AttendanceView({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-xl font-extrabold text-white">Attendance</h2>
-        <div className="flex items-center gap-2 no-print">
+        <div>
+          <h2 className="text-xl font-extrabold text-white">Attendance</h2>
+          {!canManage && (
+            <p className="text-[11px] text-slate-400">
+              View-Only • Ask your Pastor to assign you as an Attendance Monitor to check in members.
+            </p>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-2 no-print">
+          {canAssignMonitors && (
+            <button
+              onClick={() => {
+                setMonitorSearch("");
+                setShowMonitorsModal(true);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-extrabold text-emerald-300 hover:bg-emerald-500/25"
+              title="Assign church members/leaders who can monitor attendance"
+            >
+              <UserCheck className="h-3.5 w-3.5" />
+              Assign Monitors
+            </button>
+          )}
           <button
             onClick={handleExportCsv}
             className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-[#141821] px-3 py-1.5 text-xs font-bold text-slate-200 hover:border-[#e5b454]/50"
@@ -168,6 +228,115 @@ export function AttendanceView({
           )}
         </div>
       </div>
+
+      {/* PASTOR ASSIGN ATTENDANCE MONITORS MODAL */}
+      {showMonitorsModal && canAssignMonitors && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+          <div className="flex max-h-[85vh] w-full max-w-md flex-col rounded-3xl border border-white/10 bg-[#121620] p-5">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <div>
+                <h3 className="flex items-center gap-1.5 text-base font-extrabold text-white">
+                  <ShieldCheck className="h-4 w-4 text-emerald-400" />
+                  Assign Attendance Monitors
+                </h3>
+                <p className="text-[11px] text-slate-400">
+                  Choose which leaders, ushers, or workers can check in members &amp; scan attendance QR codes.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowMonitorsModal(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-white/10"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="relative mb-3">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+              <input
+                type="text"
+                value={monitorSearch}
+                onChange={(e) => setMonitorSearch(e.target.value)}
+                placeholder="Search church members..."
+                className="w-full rounded-xl border border-white/10 bg-[#0b0e15] py-2 pl-9 pr-3 text-xs text-white outline-none focus:border-[#e5b454]"
+              />
+            </div>
+
+            <div className="flex-1 space-y-2 overflow-y-auto pr-1">
+              {members
+                .filter((m) => {
+                  if (m.memberStatus === "PENDING_APPROVAL") return false;
+                  const q = monitorSearch.toLowerCase().trim();
+                  if (!q) return true;
+                  return (
+                    m.fullName.toLowerCase().includes(q) ||
+                    (m.ministryTitle || "").toLowerCase().includes(q)
+                  );
+                })
+                .map((m) => {
+                  const isAlwaysAllowed =
+                    m.role === "OWNER" || m.role === "ADMIN";
+                  const enabled = isAlwaysAllowed || m.canTrackAttendance;
+                  return (
+                    <div
+                      key={m.id}
+                      className={`flex items-center justify-between gap-2 rounded-2xl border px-3 py-2.5 ${
+                        enabled
+                          ? "border-emerald-500/40 bg-emerald-500/10"
+                          : "border-white/10 bg-[#0b0e15]"
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-bold text-white">
+                          {m.fullName}
+                        </p>
+                        <p className="truncate text-[10px] text-slate-400">
+                          {m.ministryTitle || ROLE_LABELS[m.role] || m.role}
+                        </p>
+                      </div>
+                      {isAlwaysAllowed ? (
+                        <span className="shrink-0 rounded-full bg-[#e5b454]/20 px-2.5 py-1 text-[10px] font-extrabold text-[#e5b454]">
+                          Always Allowed
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={togglingMonitorId === m.id}
+                          onClick={() => handleToggleMonitor(m)}
+                          className={`inline-flex shrink-0 items-center gap-1 rounded-xl px-3 py-1.5 text-[11px] font-extrabold transition ${
+                            m.canTrackAttendance
+                              ? "bg-emerald-500 text-[#090b10]"
+                              : "border border-white/15 bg-[#141821] text-slate-300 hover:border-[#e5b454]"
+                          }`}
+                        >
+                          {togglingMonitorId === m.id ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : m.canTrackAttendance ? (
+                            <>
+                              <Check className="h-3 w-3" />
+                              Monitor ON
+                            </>
+                          ) : (
+                            "Assign"
+                          )}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowMonitorsModal(false)}
+              className="mt-3 w-full rounded-xl bg-[#e5b454] py-2.5 text-xs font-extrabold text-[#090b10]"
+            >
+              Done
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Date Stepper (Mockup Screen 6) */}
       <div className="flex items-center justify-between rounded-2xl border border-white/10 bg-[#141821] px-3 py-2.5">
