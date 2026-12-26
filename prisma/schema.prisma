@@ -658,6 +658,8 @@ model CallSignal {
   callType        String   @default("VIDEO")
   // RINGING | ACCEPTED | DECLINED | ENDED | MISSED
   status          String   @default("RINGING")
+  // Live call interaction JSON: { emoji, label, byName, ts }
+  lastReaction    String?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 

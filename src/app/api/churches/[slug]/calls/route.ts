@@ -12,8 +12,15 @@ const startCallSchema = z.object({
 });
 
 const updateCallSchema = z.object({
-  callId: z.string().min(1),
-  status: z.enum(["ACCEPTED", "DECLINED", "ENDED", "MISSED"]),
+  callId: z.string().min(1).optional(),
+  roomCode: z.string().min(1).optional(),
+  status: z.enum(["ACCEPTED", "DECLINED", "ENDED", "MISSED"]).optional(),
+  reaction: z
+    .object({
+      emoji: z.string().min(1).max(8),
+      label: z.string().min(1).max(40),
+    })
+    .optional(),
 });
 
 /**
@@ -22,7 +29,7 @@ const updateCallSchema = z.object({
  * (both 1-on-1 personal calls and Group Chat calls) and track outgoing call status.
  */
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ slug: string }> }
 ) {
   const { slug } = await context.params;
@@ -33,7 +40,31 @@ export async function GET(
 
   const user = await getCurrentUser();
   if (!user) {
-    return NextResponse.json({ incomingCall: null, outgoingCall: null });
+    return NextResponse.json({ incomingCall: null, outgoingCall: null, roomReaction: null });
+  }
+
+  const { searchParams } = new URL(request.url);
+  const roomCode = searchParams.get("roomCode")?.trim() || null;
+
+  // Fast path: polling live Wave Hand / reactions inside an active video call room
+  if (roomCode) {
+    const roomCall = await prisma.callSignal.findFirst({
+      where: { churchId: church.id, videoRoomCode: roomCode },
+      orderBy: { createdAt: "desc" },
+      select: { lastReaction: true },
+    });
+    let roomReaction = null;
+    if (roomCall?.lastReaction) {
+      try {
+        roomReaction = JSON.parse(roomCall.lastReaction);
+      } catch {
+        roomReaction = null;
+      }
+    }
+    return NextResponse.json(
+      { roomReaction },
+      { headers: { "Cache-Control": "no-store, max-age=0" } }
+    );
   }
 
   const cutoff = new Date(Date.now() - 75 * 1000);
@@ -268,7 +299,45 @@ export async function PATCH(
     const body = await request.json();
     const parsed = updateCallSchema.safeParse(body);
     if (!parsed.success) {
-      return NextResponse.json({ error: "Invalid status." }, { status: 400 });
+      return NextResponse.json({ error: "Invalid request." }, { status: 400 });
+    }
+
+    // Live Wave Hand / Reaction inside an active Video Call room
+    if (parsed.data.reaction && parsed.data.roomCode) {
+      const payload = JSON.stringify({
+        emoji: parsed.data.reaction.emoji,
+        label: parsed.data.reaction.label,
+        byName: user.fullName,
+        ts: Date.now(),
+      });
+      const existingRoomCall = await prisma.callSignal.findFirst({
+        where: { churchId: church.id, videoRoomCode: parsed.data.roomCode },
+        orderBy: { createdAt: "desc" },
+      });
+      if (existingRoomCall) {
+        await prisma.callSignal.update({
+          where: { id: existingRoomCall.id },
+          data: { lastReaction: payload },
+        });
+      } else {
+        await prisma.callSignal.create({
+          data: {
+            churchId: church.id,
+            callerId: user.id,
+            callerName: user.fullName,
+            roomTitle: "Church Video Call",
+            videoRoomCode: parsed.data.roomCode,
+            callType: "VIDEO",
+            status: "ACCEPTED",
+            lastReaction: payload,
+          },
+        });
+      }
+      return NextResponse.json({ ok: true, roomReaction: JSON.parse(payload) });
+    }
+
+    if (!parsed.data.callId || !parsed.data.status) {
+      return NextResponse.json({ error: "Missing callId or status." }, { status: 400 });
     }
 
     const target = await prisma.callSignal.findFirst({

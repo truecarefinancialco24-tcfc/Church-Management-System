@@ -2,11 +2,14 @@
 
 import { useEffect, useState } from "react";
 import {
+  AlertTriangle,
   ArrowLeft,
   Bell,
   Check,
+  CheckCircle2,
   Copy,
   ExternalLink,
+  Hand,
   Loader2,
   Mic,
   PhoneOff,
@@ -65,14 +68,14 @@ function buildVideoCallUrl(params: {
   const safeName = encodeURIComponent(params.userName || "Church Member");
 
   if (params.engine === "LOW_DATA") {
-    // VDO.Ninja Low-Bitrate Adaptive Mode — full mic/camera/speaker/chat controls enabled (no cleanoutput!)
+    // VDO.Ninja Direct Turbo — auto-starts BOTH camera & mic immediately (zero lobby, full echo cancellation & global TURN relay for PH 4G/LTE!)
     const videoParam = params.audioOnly
       ? "&novideo&audiobitrate=64"
-      : "&quality=1&bitrate=500&audiobitrate=64";
-    return `https://vdo.ninja/?room=${safeRoom}&label=${safeName}${videoParam}&autostart&showlist`;
+      : "&quality=1&bitrate=650&audiobitrate=64";
+    return `https://vdo.ninja/?room=${safeRoom}&label=${safeName}${videoParam}&autostart&aec=1&agc=1&denoise=1&showlist`;
   }
 
-  // MiroTalk Cloud SFU with full voice, video, raise-hand & live interaction notifications enabled (notify=1)
+  // MiroTalk Cloud SFU for larger multi-person meetings
   return `https://sfu.mirotalk.com/join/${safeRoom}?name=${safeName}&audio=1&video=${
     params.audioOnly ? "0" : "1"
   }&notify=1`;
@@ -94,33 +97,151 @@ export function VideoCallsView({
     title: string;
     customLink?: string | null;
   } | null>(null);
-  const [engine, setEngine] = useState<"SFU" | "LOW_DATA">("SFU");
+  // Default to LOW_DATA (VDO.Ninja Direct Turbo) for guaranteed 2-way mobile camera + clear voice across PH networks!
+  const [engine, setEngine] = useState<"SFU" | "LOW_DATA">("LOW_DATA");
   const [audioOnly, setAudioOnly] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+
+  // Native Camera & Mic pre-check state (fixes Android/iOS cross-origin iframe permission block!)
+  const [mediaCheck, setMediaCheck] = useState<
+    "idle" | "checking" | "granted" | "denied"
+  >("idle");
+  const [mediaErrorMsg, setMediaErrorMsg] = useState<string | null>(null);
+
+  // Live synced Wave Hand / Call Reactions banner
+  const [liveReaction, setLiveReaction] = useState<{
+    emoji: string;
+    label: string;
+    byName: string;
+    ts: number;
+  } | null>(null);
+  const [lastSeenReactionTs, setLastSeenReactionTs] = useState<number>(0);
 
   // Create Meeting modal
   const [showCreate, setShowCreate] = useState(false);
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState("LIFE_GROUP");
   const [scheduledFor, setScheduledFor] = useState("");
-  const [defaultEngine, setDefaultEngine] = useState<"SFU" | "LOW_DATA">("SFU");
+  const [defaultEngine, setDefaultEngine] = useState<"SFU" | "LOW_DATA">("LOW_DATA");
   const [customLink, setCustomLink] = useState("");
   const [creating, setCreating] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Auto-join when launched directly from a Life Group card or Chat conversation!
+  async function requestDeviceMediaPermission(isAudioOnly: boolean) {
+    if (
+      typeof navigator === "undefined" ||
+      !navigator.mediaDevices?.getUserMedia
+    ) {
+      setMediaCheck("granted");
+      return;
+    }
+    setMediaCheck("checking");
+    setMediaErrorMsg(null);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: true,
+        video: !isAudioOnly,
+      });
+      // Immediately release hardware tracks so the video call room gets 100% exclusive access
+      stream.getTracks().forEach((t) => t.stop());
+      await new Promise((r) => setTimeout(r, 250));
+      setMediaCheck("granted");
+    } catch (err) {
+      // Fallback: if camera failed, still try audio-only permission
+      if (!isAudioOnly) {
+        try {
+          const audioStream = await navigator.mediaDevices.getUserMedia({
+            audio: true,
+          });
+          audioStream.getTracks().forEach((t) => t.stop());
+          await new Promise((r) => setTimeout(r, 200));
+          setMediaCheck("granted");
+          setMediaErrorMsg(
+            "Microphone ready (camera was unavailable or denied)."
+          );
+          return;
+        } catch {
+          // fall through to denied
+        }
+      }
+      setMediaCheck("denied");
+      setMediaErrorMsg(
+        err instanceof Error && err.name === "NotAllowedError"
+          ? "Camera & Microphone permission was blocked on this phone. Tap 'Retry Permission' or allow Camera & Mic in browser settings."
+          : "Could not access Camera/Mic automatically. Tap 'Open Full-Screen Call' below for best mobile audio & video."
+      );
+    }
+  }
+
+  // Auto-join when launched directly from a Life Group card, Messenger Call, or Answered Ring!
   useEffect(() => {
     if (quickJoinRoom) {
+      const isAudio = Boolean(quickJoinRoom.audioOnly);
       setActiveCall({
         roomCode: quickJoinRoom.roomCode,
         title: quickJoinRoom.title,
       });
-      setEngine("SFU");
-      setAudioOnly(Boolean(quickJoinRoom.audioOnly));
+      setEngine("LOW_DATA");
+      setAudioOnly(isAudio);
+      setLastSeenReactionTs(Date.now());
+      requestDeviceMediaPermission(isAudio);
       onClearQuickJoin?.();
     }
   }, [quickJoinRoom, onClearQuickJoin]);
+
+  // Poll live Wave Hand & Call Reactions while inside an active video call
+  useEffect(() => {
+    if (!activeCall) return;
+    let cancelled = false;
+    const pollReaction = async () => {
+      try {
+        const res = await fetch(
+          `/api/churches/${churchSlug}/calls?roomCode=${encodeURIComponent(
+            activeCall.roomCode
+          )}`,
+          { cache: "no-store" }
+        );
+        if (!res.ok || cancelled) return;
+        const data = await res.json();
+        const rx = data.roomReaction;
+        if (rx && typeof rx.ts === "number" && rx.ts > lastSeenReactionTs) {
+          setLastSeenReactionTs(rx.ts);
+          setLiveReaction(rx);
+          setTimeout(() => {
+            setLiveReaction((curr) => (curr?.ts === rx.ts ? null : curr));
+          }, 5000);
+        }
+      } catch {
+        // ignore transient poll errors
+      }
+    };
+    const timer = setInterval(pollReaction, 2500);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [activeCall, churchSlug, lastSeenReactionTs]);
+
+  async function handleSendCallReaction(emoji: string, label: string) {
+    if (!activeCall) return;
+    const ts = Date.now();
+    const localRx = { emoji, label, byName: currentUserName, ts };
+    setLastSeenReactionTs(ts);
+    setLiveReaction(localRx);
+    setTimeout(() => {
+      setLiveReaction((curr) => (curr?.ts === ts ? null : curr));
+    }, 5000);
+
+    await fetch(`/api/churches/${churchSlug}/calls`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        roomCode: activeCall.roomCode,
+        reaction: { emoji, label },
+      }),
+    }).catch(() => {});
+  }
 
   async function handleCreateMeeting(e: React.FormEvent) {
     e.preventDefault();
@@ -284,19 +405,7 @@ export function VideoCallsView({
         {!activeCall.customLink && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/10 bg-[#0f131b] px-3.5 py-2.5 text-[11px]">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-bold text-slate-400">Signal Server:</span>
-              <button
-                type="button"
-                onClick={() => setEngine("SFU")}
-                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-extrabold transition ${
-                  engine === "SFU"
-                    ? "bg-[#e5b454] text-[#090b10]"
-                    : "border border-white/10 bg-[#141821] text-slate-300"
-                }`}
-              >
-                <Wifi className="h-3 w-3" />
-                HD SFU (Fast)
-              </button>
+              <span className="font-bold text-slate-400">Call Engine:</span>
               <button
                 type="button"
                 onClick={() => setEngine("LOW_DATA")}
@@ -307,7 +416,19 @@ export function VideoCallsView({
                 }`}
               >
                 <Signal className="h-3 w-3" />
-                Weak 4G Turbo
+                Direct 2-Way Turbo (Best)
+              </button>
+              <button
+                type="button"
+                onClick={() => setEngine("SFU")}
+                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-extrabold transition ${
+                  engine === "SFU"
+                    ? "bg-[#e5b454] text-[#090b10]"
+                    : "border border-white/10 bg-[#141821] text-slate-300"
+                }`}
+              >
+                <Wifi className="h-3 w-3" />
+                Multi-Group SFU
               </button>
             </div>
 
@@ -333,32 +454,111 @@ export function VideoCallsView({
           </div>
         )}
 
-        {/* Mobile Audio Tip + Full-Screen Native Browser Button */}
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#e5b454]/30 bg-[#1a160f] px-3.5 py-2.5 text-[11px] text-amber-100">
-          <span>
-            🔊 <strong>Audio &amp; Raise Hand Tip:</strong> Allow Mic/Camera when prompted. If phone audio feels low inside the app frame, tap <strong>Open Full-Screen Call</strong> for native speaker &amp; hand-wave controls!
-          </span>
-          <a
-            href={callUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-[#e5b454] px-3 py-1.5 text-[11px] font-extrabold text-[#090b10] hover:brightness-110"
-          >
-            <ExternalLink className="h-3.5 w-3.5" />
-            Open Full-Screen Call
-          </a>
+        {/* Native Camera/Mic Readiness Banner + Live Wave Hand & Reactions Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/10 bg-[#141821] px-3.5 py-2.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              Interact:
+            </span>
+            <button
+              type="button"
+              onClick={() => handleSendCallReaction("👋", "waved / raised hand")}
+              className="inline-flex items-center gap-1 rounded-xl border border-[#e5b454]/40 bg-[#e5b454]/15 px-2.5 py-1.5 text-[11px] font-extrabold text-[#e5b454] hover:bg-[#e5b454]/25"
+            >
+              <Hand className="h-3.5 w-3.5" />
+              Wave Hand
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSendCallReaction("🙏", "said Amen")}
+              className="rounded-xl border border-white/10 bg-[#0b0e15] px-2.5 py-1.5 text-[11px] font-bold text-slate-200 hover:border-[#e5b454]"
+            >
+              🙏 Amen
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSendCallReaction("❤️", "sent Love")}
+              className="rounded-xl border border-white/10 bg-[#0b0e15] px-2.5 py-1.5 text-[11px] font-bold text-slate-200 hover:border-rose-400"
+            >
+              ❤️
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSendCallReaction("👏", "applauded")}
+              className="rounded-xl border border-white/10 bg-[#0b0e15] px-2.5 py-1.5 text-[11px] font-bold text-slate-200 hover:border-emerald-400"
+            >
+              👏
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {mediaCheck === "granted" && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-1 text-[10px] font-bold text-emerald-300">
+                <CheckCircle2 className="h-3 w-3" />
+                Cam &amp; Mic Ready
+              </span>
+            )}
+            {mediaCheck === "denied" && (
+              <button
+                type="button"
+                onClick={() => requestDeviceMediaPermission(audioOnly)}
+                className="inline-flex items-center gap-1 rounded-xl bg-amber-400 px-2.5 py-1 text-[10px] font-extrabold text-[#090b10]"
+              >
+                <AlertTriangle className="h-3 w-3" />
+                Retry Cam/Mic
+              </button>
+            )}
+            <a
+              href={callUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 rounded-xl bg-[#e5b454] px-3 py-1.5 text-[11px] font-extrabold text-[#090b10] hover:brightness-110"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              Full-Screen Call
+            </a>
+          </div>
         </div>
 
-        {/* Embedded Video Room Frame (Full Permissions: Mic, Camera, Audio, WakeLock & Hand Wave!) */}
+        {mediaErrorMsg && (
+          <div className="rounded-2xl border border-amber-500/40 bg-amber-500/15 px-3.5 py-2.5 text-xs text-amber-200">
+            ⚠️ {mediaErrorMsg}
+          </div>
+        )}
+
+        {/* Live Floating Wave Hand / Reaction Banner (Visible on BOTH phones!) */}
+        {liveReaction && (
+          <div className="flex items-center justify-center gap-2 rounded-2xl border-2 border-[#e5b454] bg-gradient-to-r from-[#2c210e] via-[#1f180c] to-[#2c210e] px-4 py-2.5 text-center text-sm font-extrabold text-white shadow-xl animate-bounce">
+            <span className="text-xl">{liveReaction.emoji}</span>
+            <span>
+              <span className="text-[#e5b454]">{liveReaction.byName}</span>{" "}
+              {liveReaction.label}!
+            </span>
+          </div>
+        )}
+
+        {/* Embedded Video Room Frame (Only mounts AFTER native Cam/Mic unlock!) */}
         <div className="overflow-hidden rounded-3xl border border-white/15 bg-black shadow-2xl">
-          <iframe
-            key={callUrl}
-            src={callUrl}
-            title={activeCall.title}
-            allow="camera; microphone; display-capture; fullscreen; autoplay; screen-wake-lock; speaker-selection; picture-in-picture; clipboard-read; clipboard-write"
-            allowFullScreen
-            className="h-[72vh] min-h-[460px] w-full border-0"
-          />
+          {mediaCheck === "checking" ? (
+            <div className="flex h-[56vh] min-h-[360px] flex-col items-center justify-center gap-3 p-6 text-center">
+              <Loader2 className="h-8 w-8 animate-spin text-[#e5b454]" />
+              <p className="text-sm font-extrabold text-white">
+                Preparing Camera &amp; Microphone...
+              </p>
+              <p className="max-w-xs text-xs text-slate-400">
+                Tap <strong>Allow</strong> when your phone asks for Camera and Microphone permission so the other person can see and hear you!
+              </p>
+            </div>
+          ) : (
+            <iframe
+              key={`${callUrl}-${mediaCheck}`}
+              src={callUrl}
+              title={activeCall.title}
+              allow="camera; microphone; display-capture; fullscreen; autoplay; screen-wake-lock; speaker-selection; picture-in-picture; clipboard-read; clipboard-write"
+              allowFullScreen
+              className="h-[72vh] min-h-[460px] w-full border-0"
+            />
+          )}
         </div>
       </div>
     );
@@ -496,7 +696,7 @@ export function VideoCallsView({
                       <button
                         onClick={() => {
                           setEngine(
-                            m.defaultEngine === "LOW_DATA" ? "LOW_DATA" : "SFU"
+                            m.defaultEngine === "SFU" ? "SFU" : "LOW_DATA"
                           );
                           setAudioOnly(false);
                           setActiveCall({
@@ -504,6 +704,8 @@ export function VideoCallsView({
                             title: m.title,
                             customLink: m.customLink,
                           });
+                          setLastSeenReactionTs(Date.now());
+                          requestDeviceMediaPermission(false);
                         }}
                         className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl bg-emerald-500 py-2.5 text-xs font-extrabold text-[#090b10] shadow-md hover:bg-emerald-400"
                       >
@@ -519,6 +721,8 @@ export function VideoCallsView({
                             title: m.title,
                             customLink: m.customLink,
                           });
+                          setLastSeenReactionTs(Date.now());
+                          requestDeviceMediaPermission(true);
                         }}
                         className="inline-flex items-center gap-1.5 rounded-2xl border border-white/15 bg-[#0b0e15] px-3.5 py-2.5 text-xs font-bold text-slate-200 hover:border-[#e5b454]"
                         title="Join Audio-Only for weak signal"
