@@ -96,6 +96,16 @@ export async function POST(
         { status: 401 }
       );
     }
+    if (!user.isPlatformAdmin && user.accountStatus === "RESTRICTED") {
+      return NextResponse.json(
+        {
+          error:
+            user.statusReason ||
+            "Your account is currently restricted by the Platform Administrator and cannot publish posts.",
+        },
+        { status: 403 }
+      );
+    }
 
     const membership = await getChurchMembership(church.id, user.id);
     if (!membership || membership.memberStatus === "PENDING_APPROVAL") {

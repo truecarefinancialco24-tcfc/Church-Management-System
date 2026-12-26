@@ -17,6 +17,7 @@ const updateSettingsSchema = z.object({
   advanceMonthlyPrice: z.coerce.number().int().min(0).max(50000).optional(),
   proMonthlyPrice: z.coerce.number().int().min(0).max(100000).optional(),
   yearlyDiscountPercent: z.coerce.number().int().min(0).max(80).optional(),
+  requireUserApproval: z.boolean().optional(),
 });
 
 export async function GET() {

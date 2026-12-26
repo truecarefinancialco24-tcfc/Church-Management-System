@@ -18,6 +18,9 @@ model User {
   avatarUrl       String?
   coverUrl        String?
   isPlatformAdmin Boolean  @default(false)
+  // ACTIVE | PENDING | RESTRICTED | BLOCKED
+  accountStatus   String   @default("ACTIVE")
+  statusReason    String?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
@@ -387,6 +390,7 @@ model PlatformSettings {
   advanceMonthlyPrice   Int      @default(199)
   proMonthlyPrice       Int      @default(499)
   yearlyDiscountPercent Int      @default(30)
+  requireUserApproval   Boolean  @default(false)
   updatedAt             DateTime @updatedAt
 }
 

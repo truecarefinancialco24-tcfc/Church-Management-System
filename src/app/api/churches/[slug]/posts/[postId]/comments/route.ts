@@ -28,6 +28,16 @@ export async function POST(
     if (!user) {
       return NextResponse.json({ error: "Sign in to comment." }, { status: 401 });
     }
+    if (!user.isPlatformAdmin && user.accountStatus === "RESTRICTED") {
+      return NextResponse.json(
+        {
+          error:
+            user.statusReason ||
+            "Your account is currently restricted and cannot post comments.",
+        },
+        { status: 403 }
+      );
+    }
 
     const membership = await getChurchMembership(church.id, user.id);
     if (!membership || membership.memberStatus === "PENDING_APPROVAL") {

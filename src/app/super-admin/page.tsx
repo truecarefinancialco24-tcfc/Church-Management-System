@@ -51,6 +51,8 @@ export default async function SuperAdminPage() {
           email: true,
           phone: true,
           isPlatformAdmin: true,
+          accountStatus: true,
+          statusReason: true,
           createdAt: true,
           memberships: {
             select: {
@@ -94,6 +96,7 @@ export default async function SuperAdminPage() {
       isUsingDefaultPassword={isUsingDefaultPassword}
       mailerStatus={getMailerStatus()}
       smsStatus={getSmsStatus()}
+      initialRequireUserApproval={Boolean(settings.requireUserApproval)}
       totalUsers={totalUsers}
       initialUsers={platformUsers.map((u) => ({
         id: u.id,
@@ -101,6 +104,8 @@ export default async function SuperAdminPage() {
         email: u.email,
         phone: u.phone,
         isPlatformAdmin: u.isPlatformAdmin,
+        accountStatus: u.accountStatus,
+        statusReason: u.statusReason,
         createdAt: u.createdAt.toISOString(),
         churches: u.memberships.map((m) => ({
           id: m.church.id,

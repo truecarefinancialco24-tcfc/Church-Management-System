@@ -85,6 +85,16 @@ export async function POST(request: Request) {
         { status: 401 }
       );
     }
+    if (!user.isPlatformAdmin && user.accountStatus === "RESTRICTED") {
+      return NextResponse.json(
+        {
+          error:
+            user.statusReason ||
+            "Your account is currently restricted by the Platform Administrator and cannot create a church workspace.",
+        },
+        { status: 403 }
+      );
+    }
 
     const body = await request.json();
     const parsed = createChurchSchema.safeParse(body);

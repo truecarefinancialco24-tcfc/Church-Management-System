@@ -170,6 +170,18 @@ function AuthFormInner() {
         return;
       }
 
+      if (data.pendingApproval) {
+        setMode("login");
+        setSignupStep("form");
+        setSignupOtpCode("");
+        setNotice(
+          data.message ||
+            "Account created! Waiting for Platform Admin approval before you can sign in."
+        );
+        setLoading(false);
+        return;
+      }
+
       const target =
         searchParams.get("next") ||
         (churchSlugParam ? `/c/${churchSlugParam}` : null) ||

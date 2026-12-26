@@ -64,6 +64,8 @@ export async function getCurrentUser() {
           avatarUrl: true,
           coverUrl: true,
           isPlatformAdmin: true,
+          accountStatus: true,
+          statusReason: true,
           createdAt: true,
         },
       },
@@ -74,6 +76,15 @@ export async function getCurrentUser() {
     if (session) {
       await prisma.session.delete({ where: { id: session.id } }).catch(() => {});
     }
+    return null;
+  }
+
+  // Immediately kick out blocked or unapproved non-admin accounts
+  if (
+    !session.user.isPlatformAdmin &&
+    (session.user.accountStatus === "BLOCKED" ||
+      session.user.accountStatus === "PENDING")
+  ) {
     return null;
   }
 

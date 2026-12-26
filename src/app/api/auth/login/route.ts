@@ -78,6 +78,27 @@ export async function POST(request: Request) {
       );
     }
 
+    if (!user.isPlatformAdmin && user.accountStatus === "BLOCKED") {
+      return NextResponse.json(
+        {
+          error: user.statusReason
+            ? `Your account has been blocked by the Platform Admin: ${user.statusReason}`
+            : "Your account has been blocked by the Platform Administrator.",
+        },
+        { status: 403 }
+      );
+    }
+
+    if (!user.isPlatformAdmin && user.accountStatus === "PENDING") {
+      return NextResponse.json(
+        {
+          error:
+            "Your account is waiting for Platform Admin approval. You will receive an email once approved.",
+        },
+        { status: 403 }
+      );
+    }
+
     resetRateLimit(rateKey);
     await createSession(user.id);
 

@@ -809,3 +809,91 @@ export async function sendChurchBackupEmail(params: {
     text: `${params.churchName} Backup (${dateLabel}) — Members: ${params.summary.totalMembers}, Verified Giving: PHP ${params.summary.verifiedIncome.toLocaleString()}, Expenses: PHP ${params.summary.totalExpenses.toLocaleString()}.`,
   });
 }
+
+export async function notifySuperAdminNewUser(params: {
+  fullName: string;
+  email: string;
+  phone?: string | null;
+  churchSlug?: string | null;
+  accountStatus: string;
+}): Promise<void> {
+  const admins = await getSuperAdminEmails();
+  if (admins.length === 0) return;
+  const cfg = getMailerConfig();
+  const isPhoneOnly =
+    params.email.endsWith("@phone.churchone.local") ||
+    params.email.endsWith("@noemail.churchone.local");
+  const displayEmail = isPhoneOnly ? "(Phone-only sign-up)" : params.email;
+  const isPending = params.accountStatus === "PENDING";
+
+  const bodyHtml = `
+    <p style="margin:0 0 12px;">A new user account was just created on <strong>ChurchOne</strong>:</p>
+    <div style="background:#0b0e15;border:1px solid ${
+      isPending ? "rgba(229,180,84,0.45)" : "rgba(255,255,255,0.1)"
+    };border-radius:12px;padding:14px 16px;margin:14px 0;">
+      <p style="margin:0 0 6px;"><strong>Full Name:</strong> ${escapeHtml(params.fullName)}</p>
+      <p style="margin:0 0 6px;"><strong>Email:</strong> ${escapeHtml(displayEmail)}</p>
+      ${
+        params.phone
+          ? `<p style="margin:0 0 6px;"><strong>Mobile Number:</strong> ${escapeHtml(params.phone)}</p>`
+          : ""
+      }
+      ${
+        params.churchSlug
+          ? `<p style="margin:0 0 6px;"><strong>Joined via Church QR:</strong> /c/${escapeHtml(params.churchSlug)}</p>`
+          : ""
+      }
+      <p style="margin:0;"><strong>Account Status:</strong> <span style="color:${
+        isPending ? "#f59e0b" : "#10b981"
+      };font-weight:700;">${escapeHtml(params.accountStatus)}</span></p>
+    </div>
+    <p style="margin:14px 0 0;">
+      <a href="${escapeHtml(cfg.appUrl)}/super-admin" style="display:inline-block;background:#e5b454;color:#090b10;font-weight:800;text-decoration:none;padding:10px 18px;border-radius:10px;font-size:13px;">${
+        isPending ? "Review & Approve User in Super Admin" : "Manage Users in Super Admin"
+      }</a>
+    </p>
+  `;
+
+  await sendEmail({
+    to: admins,
+    subject: isPending
+      ? `Approval Needed — New User: ${params.fullName}`
+      : `New User Registered: ${params.fullName}`,
+    html: wrapBrandedEmail(
+      isPending ? "New User Awaiting Approval" : "New User Registration Alert",
+      bodyHtml,
+      cfg.appUrl
+    ),
+    text: `New user registered on ChurchOne: ${params.fullName} (${displayEmail}${
+      params.phone ? `, ${params.phone}` : ""
+    }) — Status: ${params.accountStatus}.`,
+  });
+}
+
+export async function sendUserApprovedEmail(params: {
+  toEmail: string;
+  fullName: string;
+}): Promise<void> {
+  if (
+    !params.toEmail ||
+    params.toEmail.endsWith("@phone.churchone.local") ||
+    params.toEmail.endsWith("@noemail.churchone.local")
+  ) {
+    return;
+  }
+  const cfg = getMailerConfig();
+  const bodyHtml = `
+    <p style="margin:0 0 12px;">Hi ${escapeHtml(params.fullName)},</p>
+    <p style="margin:0 0 14px;">Good news! Your <strong>ChurchOne</strong> account has been <strong>approved and activated</strong> by the Platform Administrator.</p>
+    <p style="margin:14px 0 0;">
+      <a href="${escapeHtml(cfg.appUrl)}/auth" style="display:inline-block;background:#10b981;color:#090b10;font-weight:800;text-decoration:none;padding:10px 18px;border-radius:10px;font-size:13px;">Sign In to ChurchOne</a>
+    </p>
+  `;
+
+  await sendEmail({
+    to: params.toEmail,
+    subject: "Your ChurchOne Account is Approved!",
+    html: wrapBrandedEmail("Account Approved & Active", bodyHtml, cfg.appUrl),
+    text: `Hi ${params.fullName}, your ChurchOne account has been approved! Sign in at ${cfg.appUrl}/auth.`,
+  });
+}

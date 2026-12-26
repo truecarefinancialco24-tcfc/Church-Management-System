@@ -3,7 +3,11 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { createSession, hashPassword } from "@/lib/auth";
 import { generateMemberQrToken, getChurchBySlug } from "@/lib/tenant";
-import { getMailerStatus, hashOtpCode } from "@/lib/mailer";
+import {
+  getMailerStatus,
+  hashOtpCode,
+  notifySuperAdminNewUser,
+} from "@/lib/mailer";
 import {
   getSmsStatus,
   normalizePhoneNumber,
@@ -191,6 +195,15 @@ export async function POST(request: Request) {
       rawEmail ||
       `phone-${(normalizedPhone || "").replace(/\D/g, "")}@phone.churchone.local`;
 
+    const platformSettings = await prisma.platformSettings.upsert({
+      where: { id: "default" },
+      update: {},
+      create: { id: "default" },
+    });
+    const initialAccountStatus = platformSettings.requireUserApproval
+      ? "PENDING"
+      : "ACTIVE";
+
     const passwordHash = await hashPassword(parsed.data.password);
     const user = await prisma.user.create({
       data: {
@@ -198,6 +211,7 @@ export async function POST(request: Request) {
         email: finalEmail,
         phone: normalizedPhone,
         passwordHash,
+        accountStatus: initialAccountStatus,
       },
       select: {
         id: true,
@@ -205,6 +219,7 @@ export async function POST(request: Request) {
         fullName: true,
         phone: true,
         isPlatformAdmin: true,
+        accountStatus: true,
       },
     });
 
@@ -245,6 +260,27 @@ export async function POST(request: Request) {
           },
         });
       }
+    }
+
+    // Notify Platform Super Admin via Direct Gmail every time a new user signs up!
+    await notifySuperAdminNewUser({
+      fullName: user.fullName,
+      email: user.email,
+      phone: user.phone,
+      churchSlug: parsed.data.churchSlug || null,
+      accountStatus: user.accountStatus,
+    }).catch(() => {});
+
+    if (user.accountStatus === "PENDING") {
+      return NextResponse.json(
+        {
+          user,
+          pendingApproval: true,
+          message:
+            "Account created! Your account is awaiting Platform Admin approval. You will be able to sign in once approved.",
+        },
+        { status: 201 }
+      );
     }
 
     await createSession(user.id);

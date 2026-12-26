@@ -7,6 +7,7 @@ import {
   Archive,
   ArrowLeft,
   BadgeCheck,
+  Ban,
   Building2,
   CheckCircle2,
   Clock,
@@ -119,6 +120,8 @@ interface SuperUser {
   email: string;
   phone: string | null;
   isPlatformAdmin: boolean;
+  accountStatus: string;
+  statusReason: string | null;
   createdAt: string;
   churches: Array<{
     id: string;
@@ -133,6 +136,7 @@ interface SuperAdminClientProps {
   isUsingDefaultPassword?: boolean;
   mailerStatus: MailerStatus;
   smsStatus: SmsGatewayStatus;
+  initialRequireUserApproval?: boolean;
   totalUsers: number;
   initialUsers: SuperUser[];
   initialChurches: SuperChurch[];
@@ -146,6 +150,7 @@ export function SuperAdminClient({
   isUsingDefaultPassword = false,
   mailerStatus,
   smsStatus,
+  initialRequireUserApproval = false,
   totalUsers,
   initialUsers,
   initialChurches,
@@ -157,6 +162,23 @@ export function SuperAdminClient({
   const [adminProfile, setAdminProfile] = useState(adminUser);
   const [userSearch, setUserSearch] = useState("");
   const [users, setUsers] = useState(initialUsers);
+  const [userStatusFilter, setUserStatusFilter] = useState<
+    "ALL" | "ACTIVE" | "PENDING" | "RESTRICTED" | "BLOCKED"
+  >("ALL");
+  const [requireUserApproval, setRequireUserApproval] = useState(
+    initialRequireUserApproval
+  );
+  const [savingApprovalToggle, setSavingApprovalToggle] = useState(false);
+  const [busyUserId, setBusyUserId] = useState<string | null>(null);
+  const [userModModal, setUserModModal] = useState<{
+    user: SuperUser;
+    nextStatus: "RESTRICTED" | "BLOCKED";
+  } | null>(null);
+  const [userModReason, setUserModReason] = useState("");
+  const [deleteUserTarget, setDeleteUserTarget] = useState<SuperUser | null>(
+    null
+  );
+  const [deletingUser, setDeletingUser] = useState(false);
   const [profileName, setProfileName] = useState(adminUser.fullName);
   const [profileEmail, setProfileEmail] = useState(adminUser.email);
   const [profilePw, setProfilePw] = useState("");
@@ -523,6 +545,91 @@ export function SuperAdminClient({
       showNotice(data.message || "Test SMS sent!");
     } finally {
       setSendingTestSms(false);
+    }
+  }
+
+  async function handleToggleRequireUserApproval() {
+    setSavingApprovalToggle(true);
+    setError(null);
+    const nextVal = !requireUserApproval;
+    try {
+      const res = await fetch("/api/platform/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ requireUserApproval: nextVal }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Could not update approval setting.");
+      } else {
+        setRequireUserApproval(nextVal);
+        showNotice(
+          nextVal
+            ? "New User Approval is now ON — all newly registered accounts must be approved by you before signing in!"
+            : "New User Approval is now OFF — new users become Active immediately (and you still receive Gmail alerts)."
+        );
+      }
+    } finally {
+      setSavingApprovalToggle(false);
+    }
+  }
+
+  async function handleUpdateUserStatus(
+    targetUser: SuperUser,
+    nextStatus: "ACTIVE" | "PENDING" | "RESTRICTED" | "BLOCKED",
+    reason?: string | null
+  ) {
+    setBusyUserId(targetUser.id);
+    setError(null);
+    try {
+      const res = await fetch(`/api/super-admin/users/${targetUser.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          accountStatus: nextStatus,
+          statusReason: reason || null,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Could not update user status.");
+      } else {
+        setUsers((prev) =>
+          prev.map((u) =>
+            u.id === targetUser.id
+              ? {
+                  ...u,
+                  accountStatus: nextStatus,
+                  statusReason: nextStatus === "ACTIVE" ? null : reason || null,
+                }
+              : u
+          )
+        );
+        showNotice(data.message || "User status updated.");
+      }
+    } finally {
+      setBusyUserId(null);
+    }
+  }
+
+  async function handleConfirmDeleteUser() {
+    if (!deleteUserTarget) return;
+    setDeletingUser(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/super-admin/users/${deleteUserTarget.id}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Could not delete user.");
+      } else {
+        setUsers((prev) => prev.filter((u) => u.id !== deleteUserTarget.id));
+        showNotice(data.message || `Deleted user "${deleteUserTarget.fullName}".`);
+        setDeleteUserTarget(null);
+      }
+    } finally {
+      setDeletingUser(false);
     }
   }
 
@@ -1285,15 +1392,34 @@ export function SuperAdminClient({
         {/* TAB 2A: ALL PLATFORM USERS DIRECTORY */}
         {tab === "users" && (() => {
           const q = userSearch.trim().toLowerCase();
-          const filteredUsers = q
-            ? users.filter(
-                (u) =>
-                  u.fullName.toLowerCase().includes(q) ||
-                  u.email.toLowerCase().includes(q) ||
-                  (u.phone || "").toLowerCase().includes(q) ||
-                  u.churches.some((c) => c.name.toLowerCase().includes(q))
-              )
-            : users;
+          const pendingUsersCount = users.filter(
+            (u) => u.accountStatus === "PENDING"
+          ).length;
+          const activeUsersCount = users.filter(
+            (u) => u.accountStatus === "ACTIVE"
+          ).length;
+          const restrictedUsersCount = users.filter(
+            (u) => u.accountStatus === "RESTRICTED"
+          ).length;
+          const blockedUsersCount = users.filter(
+            (u) => u.accountStatus === "BLOCKED"
+          ).length;
+
+          const filteredUsers = users.filter((u) => {
+            if (
+              userStatusFilter !== "ALL" &&
+              u.accountStatus !== userStatusFilter
+            ) {
+              return false;
+            }
+            if (!q) return true;
+            return (
+              u.fullName.toLowerCase().includes(q) ||
+              u.email.toLowerCase().includes(q) ||
+              (u.phone || "").toLowerCase().includes(q) ||
+              u.churches.some((c) => c.name.toLowerCase().includes(q))
+            );
+          });
 
           return (
             <div className="space-y-4 rounded-3xl border border-white/10 bg-[#141821] p-5">
@@ -1301,10 +1427,11 @@ export function SuperAdminClient({
                 <div>
                   <h2 className="flex items-center gap-2 text-base font-bold text-white">
                     <Users className="h-4 w-4 text-[#e5b454]" />
-                    All Platform Users ({totalUsers})
+                    All Platform Users ({users.length})
                   </h2>
                   <p className="mt-0.5 text-xs text-slate-400">
-                    Every registered Super Admin, Pastor, Church Admin, Leader, and Member across {settings.platformName}.
+                    Approve, restrict, block, or delete user accounts. You also receive an automatic Gmail alert to{" "}
+                    <strong className="text-[#e5b454]">{adminProfile.email}</strong> whenever a new user signs up!
                   </p>
                 </div>
                 <div className="relative w-full sm:w-72">
@@ -1319,9 +1446,64 @@ export function SuperAdminClient({
                 </div>
               </div>
 
+              {/* Require Super Admin Approval Toggle */}
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#e5b454]/30 bg-[#1a160f] px-4 py-3 text-xs">
+                <div>
+                  <p className="font-extrabold text-white">
+                    Require Platform Admin Approval for Every New Sign-Up
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-slate-400">
+                    When <strong>ON</strong>, every newly created user starts as <strong>PENDING</strong> and cannot sign in until you click <strong>Approve</strong> below.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={savingApprovalToggle}
+                  onClick={handleToggleRequireUserApproval}
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold transition disabled:opacity-60 ${
+                    requireUserApproval
+                      ? "bg-emerald-500 text-[#090b10]"
+                      : "border border-white/15 bg-[#0b0e15] text-slate-300 hover:border-[#e5b454]"
+                  }`}
+                >
+                  {savingApprovalToggle && (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  )}
+                  {requireUserApproval ? "Approval Gate: ON" : "Approval Gate: OFF"}
+                </button>
+              </div>
+
+              {/* Status Filter Pills */}
+              <div className="flex flex-wrap gap-2">
+                {(
+                  [
+                    { id: "ALL", label: `All (${users.length})` },
+                    { id: "PENDING", label: `Pending Approval (${pendingUsersCount})` },
+                    { id: "ACTIVE", label: `Active (${activeUsersCount})` },
+                    { id: "RESTRICTED", label: `Restricted (${restrictedUsersCount})` },
+                    { id: "BLOCKED", label: `Blocked (${blockedUsersCount})` },
+                  ] as const
+                ).map((pill) => (
+                  <button
+                    key={pill.id}
+                    type="button"
+                    onClick={() => setUserStatusFilter(pill.id)}
+                    className={`rounded-full px-3 py-1 text-[11px] font-bold transition ${
+                      userStatusFilter === pill.id
+                        ? "bg-[#e5b454] text-[#090b10]"
+                        : pill.id === "PENDING" && pendingUsersCount > 0
+                          ? "border border-[#e5b454] bg-[#e5b454]/15 text-[#e5b454]"
+                          : "border border-white/10 bg-[#0b0e15] text-slate-300 hover:border-white/25"
+                    }`}
+                  >
+                    {pill.label}
+                  </button>
+                ))}
+              </div>
+
               {filteredUsers.length === 0 ? (
                 <p className="rounded-2xl border border-dashed border-white/15 p-8 text-center text-xs text-slate-400">
-                  No users match your search.
+                  No users match this filter.
                 </p>
               ) : (
                 <div className="overflow-x-auto">
@@ -1330,8 +1512,9 @@ export function SuperAdminClient({
                       <tr>
                         <th className="pb-2.5 pr-4">User</th>
                         <th className="pb-2.5 pr-4">Contact</th>
-                        <th className="pb-2.5 pr-4">Role / Churches</th>
-                        <th className="pb-2.5">Registered</th>
+                        <th className="pb-2.5 pr-4">Status</th>
+                        <th className="pb-2.5 pr-4">Churches</th>
+                        <th className="pb-2.5 text-right">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-white/5">
@@ -1344,8 +1527,11 @@ export function SuperAdminClient({
                               </div>
                               <div>
                                 <p className="font-bold text-white">{u.fullName}</p>
+                                <p className="text-[10px] text-slate-500">
+                                  Joined {formatDate(u.createdAt)}
+                                </p>
                                 {u.isPlatformAdmin && (
-                                  <span className="inline-flex items-center gap-1 rounded-full bg-[#e5b454]/20 px-2 py-0.5 text-[9px] font-extrabold uppercase text-[#e5b454]">
+                                  <span className="mt-0.5 inline-flex items-center gap-1 rounded-full bg-[#e5b454]/20 px-2 py-0.5 text-[9px] font-extrabold uppercase text-[#e5b454]">
                                     <Crown className="h-2.5 w-2.5" /> Super Admin
                                   </span>
                                 )}
@@ -1369,9 +1555,29 @@ export function SuperAdminClient({
                             )}
                           </td>
                           <td className="py-3.5 pr-4">
+                            <span
+                              className={`inline-flex rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase ${
+                                u.accountStatus === "ACTIVE"
+                                  ? "bg-emerald-500/20 text-emerald-300"
+                                  : u.accountStatus === "PENDING"
+                                    ? "bg-amber-400/20 text-amber-300"
+                                    : u.accountStatus === "RESTRICTED"
+                                      ? "bg-orange-500/20 text-orange-300"
+                                      : "bg-rose-500/20 text-rose-300"
+                              }`}
+                            >
+                              {u.accountStatus}
+                            </span>
+                            {u.statusReason && (
+                              <p className="mt-1 max-w-[180px] truncate text-[10px] text-slate-400">
+                                {u.statusReason}
+                              </p>
+                            )}
+                          </td>
+                          <td className="py-3.5 pr-4">
                             {u.churches.length === 0 ? (
                               <span className="text-[11px] text-slate-500">
-                                {u.isPlatformAdmin ? "Platform Owner (All)" : "No church joined yet"}
+                                {u.isPlatformAdmin ? "Platform Owner (All)" : "No church yet"}
                               </span>
                             ) : (
                               <div className="flex flex-wrap gap-1.5">
@@ -1388,8 +1594,78 @@ export function SuperAdminClient({
                               </div>
                             )}
                           </td>
-                          <td className="py-3.5 text-[11px] text-slate-400">
-                            {formatDate(u.createdAt)}
+                          <td className="py-3.5 text-right">
+                            {u.isPlatformAdmin ? (
+                              <span className="text-[10px] font-bold text-slate-500">
+                                Protected
+                              </span>
+                            ) : (
+                              <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                                {u.accountStatus !== "ACTIVE" && (
+                                  <button
+                                    type="button"
+                                    disabled={busyUserId === u.id}
+                                    onClick={() =>
+                                      handleUpdateUserStatus(u, "ACTIVE")
+                                    }
+                                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-500 px-2.5 py-1.5 text-[10px] font-extrabold text-[#090b10] hover:bg-emerald-400 disabled:opacity-50"
+                                  >
+                                    <CheckCircle2 className="h-3 w-3" />
+                                    {u.accountStatus === "PENDING"
+                                      ? "Approve"
+                                      : "Activate"}
+                                  </button>
+                                )}
+
+                                {u.accountStatus !== "RESTRICTED" && (
+                                  <button
+                                    type="button"
+                                    disabled={busyUserId === u.id}
+                                    onClick={() => {
+                                      setUserModModal({
+                                        user: u,
+                                        nextStatus: "RESTRICTED",
+                                      });
+                                      setUserModReason(u.statusReason || "");
+                                    }}
+                                    className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[10px] font-bold text-amber-300 hover:bg-amber-500/20 disabled:opacity-50"
+                                    title="Restrict posting & church creation"
+                                  >
+                                    <AlertTriangle className="h-3 w-3" />
+                                    Restrict
+                                  </button>
+                                )}
+
+                                {u.accountStatus !== "BLOCKED" && (
+                                  <button
+                                    type="button"
+                                    disabled={busyUserId === u.id}
+                                    onClick={() => {
+                                      setUserModModal({
+                                        user: u,
+                                        nextStatus: "BLOCKED",
+                                      });
+                                      setUserModReason(u.statusReason || "");
+                                    }}
+                                    className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/10 px-2.5 py-1.5 text-[10px] font-bold text-rose-300 hover:bg-rose-500/20 disabled:opacity-50"
+                                    title="Block account & sign out immediately"
+                                  >
+                                    <Ban className="h-3 w-3" />
+                                    Block
+                                  </button>
+                                )}
+
+                                <button
+                                  type="button"
+                                  disabled={busyUserId === u.id}
+                                  onClick={() => setDeleteUserTarget(u)}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-[#0b0e15] px-2 py-1.5 text-[10px] font-bold text-slate-400 hover:border-rose-500/50 hover:text-rose-400 disabled:opacity-50"
+                                  title="Delete user permanently"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                </button>
+                              </div>
+                            )}
                           </td>
                         </tr>
                       ))}
@@ -2237,6 +2513,153 @@ export function SuperAdminClient({
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* RESTRICT / BLOCK USER MODAL */}
+      {userModModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              await handleUpdateUserStatus(
+                userModModal.user,
+                userModModal.nextStatus,
+                userModReason.trim() || null
+              );
+              setUserModModal(null);
+              setUserModReason("");
+            }}
+            className="w-full max-w-md space-y-4 rounded-3xl border border-white/15 bg-[#141821] p-6 shadow-2xl"
+          >
+            <div className="flex items-start gap-3">
+              <div
+                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl ${
+                  userModModal.nextStatus === "BLOCKED"
+                    ? "bg-rose-500/20 text-rose-400"
+                    : "bg-amber-500/20 text-amber-300"
+                }`}
+              >
+                {userModModal.nextStatus === "BLOCKED" ? (
+                  <Ban className="h-5 w-5" />
+                ) : (
+                  <AlertTriangle className="h-5 w-5" />
+                )}
+              </div>
+              <div>
+                <h3 className="text-base font-extrabold text-white">
+                  {userModModal.nextStatus === "BLOCKED"
+                    ? "Block User Account?"
+                    : "Restrict User Account?"}
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-400">
+                  {userModModal.nextStatus === "BLOCKED" ? (
+                    <>
+                      Immediately signs out and blocks{" "}
+                      <strong className="text-white">{userModModal.user.fullName}</strong>{" "}
+                      from signing into ChurchOne until you click Activate.
+                    </>
+                  ) : (
+                    <>
+                      Limits{" "}
+                      <strong className="text-white">{userModModal.user.fullName}</strong>{" "}
+                      to read-only access (cannot publish posts, comments, or create churches).
+                    </>
+                  )}
+                </p>
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-bold text-slate-300">
+                Optional Reason (shown to user)
+              </label>
+              <input
+                type="text"
+                value={userModReason}
+                onChange={(e) => setUserModReason(e.target.value)}
+                placeholder={
+                  userModModal.nextStatus === "BLOCKED"
+                    ? "e.g., Violated church community guidelines"
+                    : "e.g., Temporary posting restriction"
+                }
+                className="w-full rounded-xl border border-white/15 bg-[#0b0e15] px-3.5 py-2.5 text-xs text-white outline-none focus:border-[#e5b454]"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setUserModModal(null);
+                  setUserModReason("");
+                }}
+                className="rounded-xl border border-white/15 px-4 py-2 text-xs font-bold text-slate-300 hover:bg-white/5"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={busyUserId === userModModal.user.id}
+                className={`rounded-xl px-4 py-2 text-xs font-extrabold disabled:opacity-50 ${
+                  userModModal.nextStatus === "BLOCKED"
+                    ? "bg-rose-500 text-white hover:bg-rose-400"
+                    : "bg-amber-400 text-[#090b10] hover:bg-amber-300"
+                }`}
+              >
+                {userModModal.nextStatus === "BLOCKED"
+                  ? "Confirm Block"
+                  : "Confirm Restrict"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* DELETE USER CONFIRMATION MODAL */}
+      {deleteUserTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md space-y-4 rounded-3xl border border-rose-500/40 bg-[#141821] p-6 shadow-2xl">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-rose-500/20 text-rose-400">
+                <Trash2 className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-extrabold text-white">
+                  Delete User Permanently?
+                </h3>
+                <p className="mt-1 text-xs text-slate-400">
+                  This permanently deletes{" "}
+                  <strong className="text-white">{deleteUserTarget.fullName}</strong> (
+                  {formatDisplayEmail(deleteUserTarget.email) || deleteUserTarget.phone})
+                  and removes their memberships, posts, and active sessions.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={deletingUser}
+                onClick={() => setDeleteUserTarget(null)}
+                className="rounded-xl border border-white/15 px-4 py-2 text-xs font-bold text-slate-300 hover:bg-white/5"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deletingUser}
+                onClick={handleConfirmDeleteUser}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-500 px-4 py-2 text-xs font-extrabold text-white hover:bg-rose-400 disabled:opacity-50"
+              >
+                {deletingUser ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="h-3.5 w-3.5" />
+                )}
+                Delete User
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
