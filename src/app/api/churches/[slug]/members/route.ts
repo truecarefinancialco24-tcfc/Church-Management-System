@@ -355,11 +355,17 @@ export async function PATCH(
       }
     }
 
+    // STRICT PROFILE PRIVACY: Only the member themselves can edit their own personal
+    // details (name, phone, birthday, address, profile pic, cover photo).
+    // Pastors/Admins can view member profiles and manage church designation/roles/warnings only!
+    const isSelf = target.userId === user.id;
+
     if (
-      parsed.data.avatarUrl !== undefined ||
-      parsed.data.coverUrl !== undefined ||
-      parsed.data.fullName !== undefined ||
-      parsed.data.phone !== undefined
+      isSelf &&
+      (parsed.data.avatarUrl !== undefined ||
+        parsed.data.coverUrl !== undefined ||
+        parsed.data.fullName !== undefined ||
+        parsed.data.phone !== undefined)
     ) {
       await prisma.user.update({
         where: { id: target.userId },
@@ -422,13 +428,13 @@ export async function PATCH(
         ...(parsed.data.ministryTeam !== undefined
           ? { ministryTeam: parsed.data.ministryTeam || null }
           : {}),
-        ...(parsed.data.birthday !== undefined
+        ...(isSelf && parsed.data.birthday !== undefined
           ? { birthday: parsed.data.birthday || null }
           : {}),
-        ...(parsed.data.address !== undefined
+        ...(isSelf && parsed.data.address !== undefined
           ? { address: parsed.data.address || null }
           : {}),
-        ...(parsed.data.familyName !== undefined
+        ...(isSelf && parsed.data.familyName !== undefined
           ? { familyName: parsed.data.familyName || null }
           : {}),
         ...(parsed.data.discipleshipStage !== undefined

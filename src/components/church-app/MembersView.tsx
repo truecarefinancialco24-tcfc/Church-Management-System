@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import {
+  AlertTriangle,
   ArrowLeft,
   Calendar,
   Camera,
@@ -13,10 +14,12 @@ import {
   Loader2,
   Mail,
   MapPin,
+  MessageCircle,
   Pencil,
   Phone,
   Plus,
   Search,
+  ShieldAlert,
   Sparkles,
   UserCheck,
   Users,
@@ -27,26 +30,31 @@ import {
   AGE_GROUP_LABELS,
   DISCIPLESHIP_STAGES,
   formatDate,
+  formatDateTime,
   formatDisplayEmail,
   MINISTRY_TITLES,
   ROLE_LABELS,
   STATUS_LABELS,
 } from "@/lib/format";
 import { compressImageFile } from "@/lib/image-compress";
-import { LifeGroupItem, MemberItem } from "./types";
+import { LifeGroupItem, MemberItem, MemberWarningItem } from "./types";
 
 interface MembersViewProps {
   churchSlug: string;
   members: MemberItem[];
   groups: LifeGroupItem[];
+  warnings: MemberWarningItem[];
   currentMembershipId?: string | null;
   currentRole?: string | null;
   canManage: boolean;
   initialFilter?: "ALL" | "PENDING";
   onMembersChange: (next: MemberItem[]) => void;
+  onWarningsChange: (next: MemberWarningItem[]) => void;
+  onStartDirectMessage: (targetUserId: string) => void;
   onOwnMediaUpdated?: (media: {
     avatarUrl?: string | null;
     coverUrl?: string | null;
+    fullName?: string;
   }) => void;
 }
 
@@ -91,11 +99,14 @@ export function MembersView({
   churchSlug,
   members,
   groups,
+  warnings,
   currentMembershipId = null,
   currentRole = null,
   canManage,
   initialFilter = "ALL",
   onMembersChange,
+  onWarningsChange,
+  onStartDirectMessage,
   onOwnMediaUpdated,
 }: MembersViewProps) {
   const [search, setSearch] = useState("");
@@ -165,6 +176,19 @@ export function MembersView({
   const [uploadingProfileMedia, setUploadingProfileMedia] = useState<
     "avatar" | "cover" | null
   >(null);
+
+  // Self-Edit Personal Profile modal (ONLY for the member viewing their OWN profile)
+  const [showSelfEditModal, setShowSelfEditModal] = useState(false);
+  const [savingSelfEdit, setSavingSelfEdit] = useState(false);
+
+  // Pastor Warning modal state
+  const [showWarningModal, setShowWarningModal] = useState(false);
+  const [warnCategory, setWarnCategory] = useState<
+    "CONDUCT" | "PROFANITY" | "INAPPROPRIATE_MEDIA" | "SPAM" | "OTHER"
+  >("CONDUCT");
+  const [warnReason, setWarnReason] = useState("");
+  const [issuingWarning, setIssuingWarning] = useState(false);
+  const [warnError, setWarnError] = useState<string | null>(null);
 
   const memberById = new Map(members.map((m) => [m.id, m]));
   const selectedMember = selectedId ? memberById.get(selectedId) || null : null;
@@ -359,18 +383,106 @@ export function MembersView({
     setShowEditModal(true);
   }
 
+  async function handleSaveSelfProfile(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedMember || selectedMember.id !== currentMembershipId) return;
+    setSavingSelfEdit(true);
+    setEditError(null);
+    try {
+      const res = await fetch("/api/auth/media", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fullName: editName.trim(),
+          phone: editPhone.trim() || null,
+          birthday: editBirthday.trim() || null,
+          address: editAddress.trim() || null,
+          churchSlug,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setEditError(data.error || "Could not update your profile.");
+      } else {
+        onMembersChange(
+          members.map((m) =>
+            m.id === selectedMember.id
+              ? {
+                  ...m,
+                  fullName: data.user?.fullName || editName.trim(),
+                  phone:
+                    data.user?.phone !== undefined
+                      ? data.user.phone
+                      : editPhone.trim() || null,
+                  birthday: editBirthday.trim() || null,
+                  address: editAddress.trim() || null,
+                }
+              : m
+          )
+        );
+        onOwnMediaUpdated?.({
+          fullName: data.user?.fullName || editName.trim(),
+        });
+        setShowSelfEditModal(false);
+        setEditNotice("Your personal profile was updated!");
+        setTimeout(() => setEditNotice(null), 3500);
+      }
+    } finally {
+      setSavingSelfEdit(false);
+    }
+  }
+
+  async function handleIssueWarning(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedMember) return;
+    setIssuingWarning(true);
+    setWarnError(null);
+    try {
+      const res = await fetch(`/api/churches/${churchSlug}/warnings`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          membershipId: selectedMember.id,
+          category: warnCategory,
+          reason: warnReason.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setWarnError(data.error || "Could not issue warning.");
+      } else if (data.warning) {
+        onWarningsChange([
+          {
+            id: data.warning.id,
+            membershipId: data.warning.membershipId,
+            issuedByName: data.warning.issuedByName,
+            source: data.warning.source,
+            category: data.warning.category,
+            reason: data.warning.reason,
+            acknowledgedAt: null,
+            createdAt: data.warning.createdAt,
+          },
+          ...warnings,
+        ]);
+        setWarnReason("");
+        setShowWarningModal(false);
+        setEditNotice(`Warning sent to ${selectedMember.fullName}.`);
+        setTimeout(() => setEditNotice(null), 3500);
+      }
+    } finally {
+      setIssuingWarning(false);
+    }
+  }
+
   async function handleSaveEdit(e: React.FormEvent) {
     e.preventDefault();
     if (!selectedMember) return;
     setSavingEdit(true);
     setEditError(null);
     try {
+      // Pastors/Admins ONLY update church designation, role, leader & life group (NEVER personal info!)
       const payload: Record<string, unknown> = {
         membershipId: selectedMember.id,
-        fullName: editName.trim(),
-        phone: editPhone.trim() || null,
-        birthday: editBirthday.trim() || null,
-        address: editAddress.trim() || null,
         ministryTitle: editMinistryTitle || null,
         memberStatus: editStatus,
         ageGroup: editAgeGroup,
@@ -591,8 +703,12 @@ export function MembersView({
       (m) => m.invitedByMembershipId === selectedMember.id
     );
     const totalDownlineIds = collectDownlineIds(selectedMember.id, approvedMembers);
-    const canEditPhotos =
-      canManage || selectedMember.id === currentMembershipId;
+    const isViewingSelf = selectedMember.id === currentMembershipId;
+    // STRICT PRIVACY: Only the member themselves can edit their own photos & personal profile!
+    const canEditPhotos = isViewingSelf;
+    const memberWarnings = warnings.filter(
+      (w) => w.membershipId === selectedMember.id
+    );
 
     return (
       <div className="space-y-5">
@@ -604,21 +720,57 @@ export function MembersView({
             <ArrowLeft className="h-4 w-4 text-[#e5b454]" />
             Member Profile
           </button>
-          <div className="flex items-center gap-2">
-            {canManage && (
+          <div className="flex flex-wrap items-center gap-2">
+            {!isViewingSelf && currentMembershipId && (
               <button
-                onClick={() => openEditModal(selectedMember)}
+                onClick={() => onStartDirectMessage(selectedMember.userId)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#e5b454]/40 bg-[#e5b454]/15 px-3 py-1.5 text-[11px] font-extrabold text-[#e5b454] hover:bg-[#e5b454]/25"
+              >
+                <MessageCircle className="h-3.5 w-3.5" />
+                Message
+              </button>
+            )}
+            {isViewingSelf && (
+              <button
+                onClick={() => {
+                  setEditName(selectedMember.fullName);
+                  setEditPhone(selectedMember.phone || "");
+                  setEditBirthday(selectedMember.birthday || "");
+                  setEditAddress(selectedMember.address || "");
+                  setEditError(null);
+                  setShowSelfEditModal(true);
+                }}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-[#e5b454] px-3 py-1.5 text-[11px] font-extrabold text-[#090b10] hover:brightness-110"
               >
                 <Pencil className="h-3.5 w-3.5" />
-                Edit / Transfer
+                Edit My Profile
               </button>
             )}
-            <span className="rounded-full bg-[#e5b454]/15 px-3 py-1 text-[11px] font-bold text-[#e5b454]">
-              {selectedMember.ministryTitle ||
-                ROLE_LABELS[selectedMember.role] ||
-                selectedMember.role}
-            </span>
+            {canManage && !isViewingSelf && (
+              <>
+                <button
+                  onClick={() => openEditModal(selectedMember)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#e5b454] px-3 py-1.5 text-[11px] font-extrabold text-[#090b10] hover:brightness-110"
+                >
+                  <UserCheck className="h-3.5 w-3.5" />
+                  Designate / Transfer
+                </button>
+                {selectedMember.role !== "OWNER" && (
+                  <button
+                    onClick={() => {
+                      setWarnCategory("CONDUCT");
+                      setWarnReason("");
+                      setWarnError(null);
+                      setShowWarningModal(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/45 bg-amber-500/15 px-3 py-1.5 text-[11px] font-extrabold text-amber-300 hover:bg-amber-500/25"
+                  >
+                    <AlertTriangle className="h-3.5 w-3.5" />
+                    Issue Warning
+                  </button>
+                )}
+              </>
+            )}
           </div>
         </div>
 
@@ -898,6 +1050,40 @@ export function MembersView({
           </div>
         )}
 
+        {/* Warnings & Violation History (Visible to Pastors/Admins & the member themselves) */}
+        {(canManage || isViewingSelf) && memberWarnings.length > 0 && (
+          <div className="rounded-3xl border border-amber-500/35 bg-[#1c150c] p-5 space-y-2.5">
+            <h4 className="flex items-center gap-2 text-sm font-extrabold text-amber-300">
+              <ShieldAlert className="h-4 w-4" />
+              Violation Warnings ({memberWarnings.length})
+            </h4>
+            <div className="space-y-2">
+              {memberWarnings.map((w) => (
+                <div
+                  key={w.id}
+                  className="rounded-2xl border border-white/10 bg-[#0b0e15] px-3.5 py-2.5 text-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-1">
+                    <span className="font-bold text-amber-300">
+                      {w.source === "SYSTEM_AUTO"
+                        ? "Automatic Safety System"
+                        : `Pastor Warning (${w.issuedByName})`}
+                    </span>
+                    <span className="text-[10px] text-slate-500">
+                      {formatDateTime(w.createdAt)}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-slate-200">{w.reason}</p>
+                  <p className="mt-1 text-[10px] text-slate-400">
+                    Category: {w.category} •{" "}
+                    {w.acknowledgedAt ? "Acknowledged ✓" : "Unacknowledged"}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Recent Activity & Attendance */}
         {(profileTab === "overview" || profileTab === "attendance") && (
           <div className="rounded-3xl border border-white/10 bg-[#141821] p-5 space-y-3">
@@ -923,14 +1109,17 @@ export function MembersView({
           </div>
         )}
 
-        {/* Edit Member Profile & Transfer Leader Modal */}
+        {/* Designate Role & Transfer Leader Modal (Pastors/Admins — View-Only on Personal Info!) */}
         {showEditModal && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
             <div className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-3xl border border-white/10 bg-[#121620] p-6">
               <div className="mb-4 flex items-center justify-between">
-                <h3 className="text-base font-bold text-white">
-                  Edit Profile &amp; Transfer Leader
-                </h3>
+                <div>
+                  <h3 className="text-base font-bold text-white">
+                    Designate Role &amp; Transfer Leader
+                  </h3>
+                  <p className="text-xs text-[#e5b454]">{selectedMember.fullName}</p>
+                </div>
                 <button
                   onClick={() => setShowEditModal(false)}
                   className="rounded-lg p-1 text-slate-400 hover:bg-white/10"
@@ -939,6 +1128,10 @@ export function MembersView({
                 </button>
               </div>
 
+              <p className="mb-3 rounded-xl border border-white/10 bg-[#0b0e15] px-3 py-2 text-[11px] text-slate-400">
+                Personal details (name, phone, photo, cover, birthday) are owned and edited only by the member. Here you manage their ministry role &amp; church group.
+              </p>
+
               {editError && (
                 <div className="mb-3 rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-300">
                   {editError}
@@ -946,57 +1139,6 @@ export function MembersView({
               )}
 
               <form onSubmit={handleSaveEdit} className="space-y-3">
-                <div>
-                  <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
-                    Full Name *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={editName}
-                    onChange={(e) => setEditName(e.target.value)}
-                    className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3.5 py-2 text-xs text-white outline-none focus:border-[#e5b454]"
-                  />
-                </div>
-
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div>
-                    <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
-                      Phone Number
-                    </label>
-                    <input
-                      type="tel"
-                      value={editPhone}
-                      onChange={(e) => setEditPhone(e.target.value)}
-                      placeholder="09XX-XXX-XXXX"
-                      className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3 py-2 text-xs text-white outline-none focus:border-[#e5b454]"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
-                      Birthday (for Alerts)
-                    </label>
-                    <input
-                      type="date"
-                      value={editBirthday}
-                      onChange={(e) => setEditBirthday(e.target.value)}
-                      className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3 py-2 text-xs text-white outline-none focus:border-[#e5b454]"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
-                    Home Address (Optional)
-                  </label>
-                  <input
-                    type="text"
-                    value={editAddress}
-                    onChange={(e) => setEditAddress(e.target.value)}
-                    placeholder="Barangay / City"
-                    className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3 py-2 text-xs text-white outline-none focus:border-[#e5b454]"
-                  />
-                </div>
 
                 <div className="grid grid-cols-2 gap-2.5">
                   <div>
@@ -1137,10 +1279,172 @@ export function MembersView({
                   className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#e5b454] py-3 text-sm font-extrabold text-[#090b10]"
                 >
                   {savingEdit && <Loader2 className="h-4 w-4 animate-spin" />}
-                  Save Profile Changes
+                  Save Designation Changes
                 </button>
               </form>
             </div>
+          </div>
+        )}
+
+        {/* SELF-EDIT PERSONAL PROFILE MODAL (Member's own details only!) */}
+        {showSelfEditModal && isViewingSelf && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+            <div className="w-full max-w-md rounded-3xl border border-white/10 bg-[#121620] p-6">
+              <div className="mb-4 flex items-center justify-between">
+                <h3 className="text-base font-bold text-white">
+                  Edit My Personal Profile
+                </h3>
+                <button
+                  onClick={() => setShowSelfEditModal(false)}
+                  className="rounded-lg p-1 text-slate-400 hover:bg-white/10"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              {editError && (
+                <div className="mb-3 rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-300">
+                  {editError}
+                </div>
+              )}
+              <form onSubmit={handleSaveSelfProfile} className="space-y-3">
+                <div>
+                  <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
+                    Full Name *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
+                    className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3.5 py-2.5 text-xs text-white outline-none focus:border-[#e5b454]"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
+                      Mobile Number
+                    </label>
+                    <input
+                      type="tel"
+                      value={editPhone}
+                      onChange={(e) => setEditPhone(e.target.value)}
+                      placeholder="09XX-XXX-XXXX"
+                      className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3 py-2 text-xs text-white outline-none focus:border-[#e5b454]"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
+                      Birthday
+                    </label>
+                    <input
+                      type="date"
+                      value={editBirthday}
+                      onChange={(e) => setEditBirthday(e.target.value)}
+                      className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3 py-2 text-xs text-white outline-none focus:border-[#e5b454]"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
+                    Address
+                  </label>
+                  <input
+                    type="text"
+                    value={editAddress}
+                    onChange={(e) => setEditAddress(e.target.value)}
+                    placeholder="Barangay / City"
+                    className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3 py-2 text-xs text-white outline-none focus:border-[#e5b454]"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={savingSelfEdit}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#e5b454] py-3 text-sm font-extrabold text-[#090b10]"
+                >
+                  {savingSelfEdit && <Loader2 className="h-4 w-4 animate-spin" />}
+                  Save My Profile
+                </button>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* PASTOR ISSUE WARNING MODAL */}
+        {showWarningModal && canManage && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+            <form
+              onSubmit={handleIssueWarning}
+              className="w-full max-w-md space-y-3.5 rounded-3xl border border-amber-500/40 bg-[#121620] p-6"
+            >
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="flex items-center gap-2 text-base font-extrabold text-amber-300">
+                    <AlertTriangle className="h-4 w-4" />
+                    Issue Pastoral Warning
+                  </h3>
+                  <p className="text-xs text-slate-300">{selectedMember.fullName}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowWarningModal(false)}
+                  className="rounded-lg p-1 text-slate-400 hover:bg-white/10"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              {warnError && (
+                <div className="rounded-xl bg-rose-500/15 p-2.5 text-xs text-rose-300">
+                  {warnError}
+                </div>
+              )}
+              <div>
+                <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
+                  Violation Category
+                </label>
+                <select
+                  value={warnCategory}
+                  onChange={(e) =>
+                    setWarnCategory(
+                      e.target.value as
+                        | "CONDUCT"
+                        | "PROFANITY"
+                        | "INAPPROPRIATE_MEDIA"
+                        | "SPAM"
+                        | "OTHER"
+                    )
+                  }
+                  className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3 py-2.5 text-xs text-white"
+                >
+                  <option value="CONDUCT">Community Conduct Violation</option>
+                  <option value="PROFANITY">Bad Words / Offensive Language</option>
+                  <option value="INAPPROPRIATE_MEDIA">Inappropriate Photo / Media</option>
+                  <option value="SPAM">Spam / Unauthorized Links</option>
+                  <option value="OTHER">Other Pastoral Notice</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
+                  Warning Message to Member *
+                </label>
+                <textarea
+                  required
+                  minLength={5}
+                  rows={3}
+                  value={warnReason}
+                  onChange={(e) => setWarnReason(e.target.value)}
+                  placeholder="Write a clear, respectful pastoral warning..."
+                  className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3.5 py-2.5 text-xs text-white outline-none focus:border-amber-400"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={issuingWarning}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-amber-400 py-3 text-sm font-extrabold text-[#090b10] hover:bg-amber-300 disabled:opacity-60"
+              >
+                {issuingWarning && <Loader2 className="h-4 w-4 animate-spin" />}
+                Send Warning Notice
+              </button>
+            </form>
           </div>
         )}
       </div>

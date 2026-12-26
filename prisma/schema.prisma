@@ -32,10 +32,12 @@ model User {
   verifiedDonations Donation[]          @relation("DonationVerifier")
   recordedExpenses  Expense[]           @relation("ExpenseRecorder")
   devotionals       Devotional[]
-  churchPosts       ChurchPost[]
-  churchPostLikes   ChurchPostLike[]
+  churchPosts        ChurchPost[]
+  churchPostLikes    ChurchPostLike[]
   churchPostComments ChurchPostComment[]
-  auditLogs         AuditLog[]
+  chatMemberships    ChatRoomMember[]
+  chatMessages       ChatMessage[]
+  auditLogs          AuditLog[]
 }
 
 model Session {
@@ -104,6 +106,8 @@ model Church {
   pastoralBookings   PastoralBooking[]
   serviceRosters     ServiceRoster[]
   churchPosts        ChurchPost[]
+  memberWarnings     MemberWarning[]
+  chatRooms          ChatRoom[]
   auditLogs          AuditLog[]
 }
 
@@ -136,6 +140,7 @@ model ChurchMembership {
   lifeGroupLinks     LifeGroupMember[]
   attendanceRecords  AttendanceRecord[]
   eventRegistrations EventRegistration[]
+  warnings           MemberWarning[]
 
   @@unique([churchId, userId])
   @@index([churchId])
@@ -545,6 +550,69 @@ model ChurchPostComment {
   author User       @relation(fields: [authorId], references: [id], onDelete: Cascade)
 
   @@index([postId, createdAt])
+}
+
+model MemberWarning {
+  id             String    @id @default(cuid())
+  churchId       String
+  membershipId   String
+  issuedByName   String    @default("Church Safety System")
+  // PASTOR | SYSTEM_AUTO
+  source         String    @default("PASTOR")
+  // PROFANITY | INAPPROPRIATE_MEDIA | CONDUCT | SPAM | OTHER
+  category       String    @default("CONDUCT")
+  reason         String
+  acknowledgedAt DateTime?
+  createdAt      DateTime  @default(now())
+
+  church     Church           @relation(fields: [churchId], references: [id], onDelete: Cascade)
+  membership ChurchMembership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+
+  @@index([churchId, membershipId, createdAt])
+}
+
+model ChatRoom {
+  id          String   @id @default(cuid())
+  churchId    String
+  // DIRECT | GROUP
+  kind        String   @default("DIRECT")
+  name        String?
+  createdById String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  church   Church           @relation(fields: [churchId], references: [id], onDelete: Cascade)
+  members  ChatRoomMember[]
+  messages ChatMessage[]
+
+  @@index([churchId, updatedAt])
+}
+
+model ChatRoomMember {
+  id         String    @id @default(cuid())
+  roomId     String
+  userId     String
+  joinedAt   DateTime  @default(now())
+  lastReadAt DateTime?
+
+  room ChatRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([roomId, userId])
+  @@index([userId])
+}
+
+model ChatMessage {
+  id        String   @id @default(cuid())
+  roomId    String
+  senderId  String
+  content   String
+  createdAt DateTime @default(now())
+
+  room   ChatRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  sender User     @relation(fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@index([roomId, createdAt])
 }
 
 model AuditLog {

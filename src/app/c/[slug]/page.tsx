@@ -66,6 +66,8 @@ export default async function ChurchPortalPage({
     featureRequests,
     serviceRosters,
     churchPosts,
+    memberWarnings,
+    chatRooms,
   ] = await Promise.all([
     prisma.churchMembership.findMany({
       where: { churchId: church.id },
@@ -244,6 +246,39 @@ export default async function ChurchPortalPage({
       orderBy: [{ isPinned: "desc" }, { createdAt: "desc" }],
       take: 40,
     }),
+    membership
+      ? prisma.memberWarning.findMany({
+          where: isAdminLeader
+            ? { churchId: church.id }
+            : { churchId: church.id, membershipId: membership.id },
+          orderBy: { createdAt: "desc" },
+          take: 100,
+        })
+      : Promise.resolve([]),
+    user && membership && membership.memberStatus !== "PENDING_APPROVAL"
+      ? prisma.chatRoom.findMany({
+          where: {
+            churchId: church.id,
+            members: { some: { userId: user.id } },
+          },
+          include: {
+            members: {
+              include: {
+                user: { select: { id: true, fullName: true, avatarUrl: true } },
+              },
+            },
+            messages: {
+              orderBy: { createdAt: "desc" },
+              take: 1,
+              include: {
+                sender: { select: { id: true, fullName: true } },
+              },
+            },
+          },
+          orderBy: { updatedAt: "desc" },
+          take: 40,
+        })
+      : Promise.resolve([]),
   ]);
 
   const memberTitleByUserId = new Map(
@@ -544,6 +579,37 @@ export default async function ChurchPortalPage({
           content: c.content,
           createdAt: c.createdAt.toISOString(),
         })),
+      }))}
+      initialWarnings={memberWarnings.map((w) => ({
+        id: w.id,
+        membershipId: w.membershipId,
+        issuedByName: w.issuedByName,
+        source: w.source,
+        category: w.category,
+        reason: w.reason,
+        acknowledgedAt: w.acknowledgedAt ? w.acknowledgedAt.toISOString() : null,
+        createdAt: w.createdAt.toISOString(),
+      }))}
+      initialChatRooms={chatRooms.map((r) => ({
+        id: r.id,
+        kind: r.kind,
+        name: r.name,
+        createdById: r.createdById,
+        updatedAt: r.updatedAt.toISOString(),
+        members: r.members.map((m) => ({
+          userId: m.userId,
+          fullName: m.user.fullName,
+          avatarUrl: m.user.avatarUrl,
+        })),
+        lastMessage: r.messages[0]
+          ? {
+              id: r.messages[0].id,
+              senderId: r.messages[0].senderId,
+              senderName: r.messages[0].sender.fullName,
+              content: r.messages[0].content,
+              createdAt: r.messages[0].createdAt.toISOString(),
+            }
+          : null,
       }))}
     />
   );

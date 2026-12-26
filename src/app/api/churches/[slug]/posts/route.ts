@@ -130,11 +130,29 @@ export async function POST(
     // 1. Strict Text Content Safety Check (Bisaya, Tagalog, English bad words, NSFW, restricted links)
     const modCheck = moderatePostText(parsed.data.content);
     if (!modCheck.allowed) {
+      // Automatically record a SYSTEM_AUTO violation warning on the member's record
+      if (membership.role !== "OWNER") {
+        await prisma.memberWarning
+          .create({
+            data: {
+              churchId: church.id,
+              membershipId: membership.id,
+              issuedByName: "ChurchOne Safety System",
+              source: "SYSTEM_AUTO",
+              category:
+                modCheck.category === "NSFW_EXPLICIT"
+                  ? "INAPPROPRIATE_MEDIA"
+                  : "PROFANITY",
+              reason: `Automatic warning: Attempted to publish restricted content on the church wall (${modCheck.category || "GUIDELINES"}).`,
+            },
+          })
+          .catch(() => {});
+      }
       return NextResponse.json(
         {
           error:
             modCheck.reason ||
-            "Your post violates church community guidelines and was blocked.",
+            "Your post violates church community guidelines and was blocked. An automatic warning has been recorded.",
           moderated: true,
         },
         { status: 400 }

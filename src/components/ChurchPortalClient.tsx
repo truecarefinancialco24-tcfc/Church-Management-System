@@ -22,6 +22,7 @@ import {
   Loader2,
   LogOut,
   Menu,
+  MessageCircle,
   MessageSquarePlus,
   PlayCircle,
   QrCode,
@@ -55,10 +56,12 @@ import { BookingsView } from "./church-app/BookingsView";
 import { FeatureRequestView } from "./church-app/FeatureRequestView";
 import { RosterView } from "./church-app/RosterView";
 import { CertificatesView } from "./church-app/CertificatesView";
+import { MessagesView } from "./church-app/MessagesView";
 import {
   AnnouncementItem,
   AppScreen,
   AttendanceItem,
+  ChatRoomItem,
   ChurchInfo,
   ChurchPostItem,
   ChurchSermonItem,
@@ -71,6 +74,7 @@ import {
   GivingFundItem,
   LifeGroupItem,
   MemberItem,
+  MemberWarningItem,
   PastoralBookingItem,
   Permissions,
   PlatformPaymentSettings,
@@ -117,6 +121,8 @@ interface ChurchPortalClientProps {
   initialFeatureRequests: FeatureRequestItem[];
   initialRosters: ServiceRosterItem[];
   initialPosts: ChurchPostItem[];
+  initialWarnings: MemberWarningItem[];
+  initialChatRooms: ChatRoomItem[];
 }
 
 export function ChurchPortalClient({
@@ -144,6 +150,8 @@ export function ChurchPortalClient({
   initialFeatureRequests,
   initialRosters,
   initialPosts,
+  initialWarnings,
+  initialChatRooms,
 }: ChurchPortalClientProps) {
   const router = useRouter();
   const [church, setChurch] = useState(initialChurch);
@@ -173,6 +181,8 @@ export function ChurchPortalClient({
   const [featureRequests, setFeatureRequests] = useState(initialFeatureRequests);
   const [rosters, setRosters] = useState(initialRosters);
   const [posts, setPosts] = useState(initialPosts);
+  const [warnings, setWarnings] = useState(initialWarnings);
+  const [chatTargetUserId, setChatTargetUserId] = useState<string | null>(null);
 
   const planTier = normalizePlanTier(church.planTier);
   const activePlan = getPlan(planTier);
@@ -213,6 +223,7 @@ export function ChurchPortalClient({
   function handleUserMediaChange(media: {
     avatarUrl?: string | null;
     coverUrl?: string | null;
+    fullName?: string;
   }) {
     setUser((prev) => (prev ? { ...prev, ...media } : prev));
     if (membership) {
@@ -221,6 +232,9 @@ export function ChurchPortalClient({
           m.id === membership.id
             ? {
                 ...m,
+                ...(media.fullName !== undefined
+                  ? { fullName: media.fullName }
+                  : {}),
                 ...(media.avatarUrl !== undefined
                   ? { avatarUrl: media.avatarUrl }
                   : {}),
@@ -229,6 +243,23 @@ export function ChurchPortalClient({
                   : {}),
               }
             : m
+        )
+      );
+    }
+  }
+
+  async function handleAcknowledgeWarning(warningId: string) {
+    const res = await fetch(`/api/churches/${church.slug}/warnings`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ warningId }),
+    });
+    if (res.ok) {
+      setWarnings((prev) =>
+        prev.map((w) =>
+          w.id === warningId
+            ? { ...w, acknowledgedAt: new Date().toISOString() }
+            : w
         )
       );
     }
@@ -486,6 +517,9 @@ export function ChurchPortalClient({
     badge?: string;
   }> = [
     { id: "home", label: "Dashboard", icon: Home },
+    ...(membership
+      ? [{ id: "messages" as AppScreen, label: "Messages & Groups", icon: MessageCircle }]
+      : []),
     { id: "members", label: "Members", icon: Users },
     { id: "groups", label: "Life Groups", icon: UsersRound },
     {
@@ -571,7 +605,8 @@ export function ChurchPortalClient({
     screen === "bookings" ||
     screen === "requests" ||
     screen === "roster" ||
-    screen === "certificates";
+    screen === "certificates" ||
+    screen === "messages";
 
   return (
     <div className="min-h-screen bg-[#090b10] text-slate-100">
@@ -691,6 +726,20 @@ export function ChurchPortalClient({
               </button>
 
               <div className="flex items-center gap-2">
+                {membership && (
+                  <button
+                    onClick={() => setScreen("messages")}
+                    className={`inline-flex h-9 w-9 items-center justify-center rounded-full border transition ${
+                      screen === "messages"
+                        ? "border-[#e5b454] bg-[#e5b454] text-[#090b10]"
+                        : "border-white/15 bg-[#141821] text-slate-200 hover:border-[#e5b454]/60 hover:text-[#e5b454]"
+                    }`}
+                    title="Church Messages & Group Chats"
+                  >
+                    <MessageCircle className="h-4 w-4" />
+                  </button>
+                )}
+
                 <button
                   onClick={() => setScreen("billing")}
                   className="hidden items-center gap-1 rounded-xl border border-[#e5b454]/30 bg-[#e5b454]/10 px-2.5 py-1.5 text-[11px] font-extrabold text-[#e5b454] hover:bg-[#e5b454]/20 sm:inline-flex"
@@ -817,6 +866,11 @@ export function ChurchPortalClient({
                 events={events}
                 sermons={sermons}
                 posts={posts}
+                myWarnings={
+                  membership
+                    ? warnings.filter((w) => w.membershipId === membership.id)
+                    : []
+                }
                 latestAttendanceCount={latestAttendanceCount}
                 onNavigate={(next) => {
                   if (next === "members") setMembersInitialFilter("ALL");
@@ -833,6 +887,19 @@ export function ChurchPortalClient({
                 onLiveSermonCreated={(created) =>
                   setSermons((prev) => [created, ...prev])
                 }
+                onAcknowledgeWarning={handleAcknowledgeWarning}
+              />
+            )}
+
+            {screen === "messages" && membership && (
+              <MessagesView
+                churchSlug={church.slug}
+                primaryColor={church.primaryColor}
+                currentUserId={user?.id ?? null}
+                members={members}
+                initialRooms={initialChatRooms}
+                initialTargetUserId={chatTargetUserId}
+                onClearTargetUser={() => setChatTargetUserId(null)}
               />
             )}
 
@@ -841,11 +908,17 @@ export function ChurchPortalClient({
                 churchSlug={church.slug}
                 members={members}
                 groups={groups}
+                warnings={warnings}
                 currentMembershipId={membership?.id ?? null}
                 currentRole={membership?.role ?? null}
                 canManage={permissions.canAccessAdmin}
                 initialFilter={membersInitialFilter}
                 onMembersChange={setMembers}
+                onWarningsChange={setWarnings}
+                onStartDirectMessage={(targetUserId) => {
+                  setChatTargetUserId(targetUserId);
+                  setScreen("messages");
+                }}
                 onOwnMediaUpdated={handleUserMediaChange}
               />
             )}

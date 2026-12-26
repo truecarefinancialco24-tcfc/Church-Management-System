@@ -63,6 +63,23 @@ export async function POST(
 
     const modCheck = moderatePostText(parsed.data.content);
     if (!modCheck.allowed) {
+      if (membership.role !== "OWNER") {
+        await prisma.memberWarning
+          .create({
+            data: {
+              churchId: church.id,
+              membershipId: membership.id,
+              issuedByName: "ChurchOne Safety System",
+              source: "SYSTEM_AUTO",
+              category:
+                modCheck.category === "NSFW_EXPLICIT"
+                  ? "INAPPROPRIATE_MEDIA"
+                  : "PROFANITY",
+              reason: `Automatic warning: Attempted to post restricted language in comments (${modCheck.category || "GUIDELINES"}).`,
+            },
+          })
+          .catch(() => {});
+      }
       return NextResponse.json(
         {
           error:

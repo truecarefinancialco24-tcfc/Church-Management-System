@@ -25,6 +25,7 @@ import {
   Loader2,
   Lock,
   LogOut,
+  MessageCircle,
   MessageSquarePlus,
   Pin,
   PlayCircle,
@@ -680,6 +681,16 @@ export function MoreView({
   // SCREEN 10: MORE / MENU (Mockup Screen 10)
   // =========================================================================
   const menuItems = [
+    ...(membership
+      ? [
+          {
+            label: "Church Messages & Group Chats",
+            sub: "Personal 1-on-1 DMs & create Ministry / Life Group chats",
+            icon: MessageCircle,
+            onClick: () => onNavigate("messages"),
+          },
+        ]
+      : []),
     {
       label: "Attendance Tracking",
       sub: "Sunday, Youth, Kids & Life Groups",

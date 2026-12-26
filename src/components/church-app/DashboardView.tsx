@@ -37,6 +37,7 @@ import {
   EventItem,
   LifeGroupItem,
   MemberItem,
+  MemberWarningItem,
 } from "./types";
 
 interface DashboardViewProps {
@@ -58,12 +59,14 @@ interface DashboardViewProps {
   events: EventItem[];
   sermons: ChurchSermonItem[];
   posts: ChurchPostItem[];
+  myWarnings: MemberWarningItem[];
   latestAttendanceCount: number;
   onNavigate: (screen: AppScreen) => void;
   onOpenPendingApprovals?: () => void;
   onBannerUpdated?: (bannerUrl: string | null) => void;
   onPostsChange: (next: ChurchPostItem[]) => void;
   onLiveSermonCreated: (sermon: ChurchSermonItem) => void;
+  onAcknowledgeWarning: (warningId: string) => void;
 }
 
 function getDaysUntilBirthday(birthdayStr: string | null): {
@@ -138,14 +141,17 @@ export function DashboardView({
   events,
   sermons,
   posts,
+  myWarnings,
   latestAttendanceCount,
   onNavigate,
   onOpenPendingApprovals,
   onBannerUpdated,
   onPostsChange,
   onLiveSermonCreated,
+  onAcknowledgeWarning,
 }: DashboardViewProps) {
   const [uploadingCover, setUploadingCover] = useState(false);
+  const unacknowledgedWarnings = myWarnings.filter((w) => !w.acknowledgedAt);
 
   const pendingApprovals = members.filter(
     (m) => m.memberStatus === "PENDING_APPROVAL"
@@ -308,6 +314,37 @@ export function DashboardView({
               Already have an account? Sign In
             </Link>
           </div>
+        </div>
+      )}
+
+      {/* UNACKNOWLEDGED PASTORAL OR AUTOMATIC SYSTEM WARNING BANNER */}
+      {unacknowledgedWarnings.length > 0 && (
+        <div className="space-y-2.5">
+          {unacknowledgedWarnings.map((w) => (
+            <div
+              key={w.id}
+              className="rounded-2xl border border-amber-500/50 bg-gradient-to-r from-[#2c1b0e] to-[#1a1310] p-4 space-y-2"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <p className="text-[10px] font-extrabold uppercase tracking-wider text-amber-300">
+                    {w.source === "SYSTEM_AUTO"
+                      ? "Automatic Church Safety Warning"
+                      : `Pastoral Warning from ${w.issuedByName}`}
+                  </p>
+                  <p className="mt-1 text-xs leading-relaxed text-white">
+                    {w.reason}
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => onAcknowledgeWarning(w.id)}
+                className="rounded-xl bg-amber-400 px-3.5 py-1.5 text-[11px] font-extrabold text-[#090b10] hover:bg-amber-300"
+              >
+                I Understand &amp; Acknowledge
+              </button>
+            </div>
+          ))}
         </div>
       )}
 

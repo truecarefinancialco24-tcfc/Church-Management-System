@@ -19,7 +19,8 @@ export type AppScreen =
   | "bookings"
   | "requests"
   | "roster"
-  | "certificates";
+  | "certificates"
+  | "messages";
 
 export interface ChurchInfo {
   id: string;
@@ -290,6 +291,46 @@ export interface ChurchPostItem {
   likeCount: number;
   hasLiked: boolean;
   comments: ChurchPostCommentItem[];
+}
+
+export interface MemberWarningItem {
+  id: string;
+  membershipId: string;
+  issuedByName: string;
+  source: string;
+  category: string;
+  reason: string;
+  acknowledgedAt: string | null;
+  createdAt: string;
+}
+
+export interface ChatRoomItem {
+  id: string;
+  kind: string;
+  name: string | null;
+  createdById: string;
+  updatedAt: string;
+  members: Array<{
+    userId: string;
+    fullName: string;
+    avatarUrl: string | null;
+  }>;
+  lastMessage: {
+    id: string;
+    senderId: string;
+    senderName: string;
+    content: string;
+    createdAt: string;
+  } | null;
+}
+
+export interface ChatMessageItem {
+  id: string;
+  senderId: string;
+  senderName: string;
+  senderAvatarUrl: string | null;
+  content: string;
+  createdAt: string;
 }
 
 export interface Permissions {
