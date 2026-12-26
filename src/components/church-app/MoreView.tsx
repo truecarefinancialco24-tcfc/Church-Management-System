@@ -33,6 +33,7 @@ import {
   Plus,
   QrCode,
   Settings,
+  Smartphone,
   Video,
 } from "lucide-react";
 import { formatDate, ROLE_LABELS } from "@/lib/format";
@@ -100,6 +101,23 @@ export function MoreView({
   const [uploadingMedia, setUploadingMedia] = useState<"avatar" | "cover" | null>(
     null
   );
+  const [generatingTransfer, setGeneratingTransfer] = useState(false);
+  const [transferLink, setTransferLink] = useState<string | null>(null);
+  const [copiedTransfer, setCopiedTransfer] = useState(false);
+
+  async function handleGenerateDeviceTransfer() {
+    setGeneratingTransfer(true);
+    setCopiedTransfer(false);
+    try {
+      const res = await fetch("/api/auth/device-transfer", { method: "POST" });
+      const data = await res.json();
+      if (res.ok && data.transferUrl) {
+        setTransferLink(data.transferUrl);
+      }
+    } finally {
+      setGeneratingTransfer(false);
+    }
+  }
 
   async function handleOwnMediaUpload(
     kind: "avatar" | "cover",
@@ -668,7 +686,80 @@ export function MoreView({
         </button>
 
         {user ? (
-          <ChangePasswordCard />
+          <div className="space-y-4">
+            {/* 1-Tap Sign In on Another Phone (QR Code + Instant Link) */}
+            <div className="rounded-3xl border border-sky-400/35 bg-gradient-to-b from-[#101c2a] to-[#141821] p-5 space-y-3">
+              <div className="flex items-start gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-500/20 text-sky-300">
+                  <Smartphone className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-extrabold text-white">
+                    Open My Account on Another Phone
+                  </h3>
+                  <p className="mt-0.5 text-xs text-slate-300">
+                    Generate a 1-time 10-minute QR code or link here, then scan or open it on your new phone to sign in automatically!
+                  </p>
+                </div>
+              </div>
+
+              {!transferLink ? (
+                <button
+                  type="button"
+                  disabled={generatingTransfer}
+                  onClick={handleGenerateDeviceTransfer}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-sky-500 py-2.5 text-xs font-extrabold text-[#090b10] hover:bg-sky-400 disabled:opacity-50"
+                >
+                  {generatingTransfer ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <QrCode className="h-4 w-4" />
+                  )}
+                  Generate 1-Tap Phone Sign-In QR &amp; Link
+                </button>
+              ) : (
+                <div className="space-y-3 rounded-2xl border border-white/10 bg-[#0b0e15] p-4 text-center">
+                  <p className="text-[11px] font-bold text-sky-300">
+                    Scan with your new phone camera (valid 10 mins, 1-time use):
+                  </p>
+                  <QrCodeCanvas
+                    value={transferLink}
+                    size={180}
+                    label="Scan on new phone to sign in"
+                  />
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await navigator.clipboard
+                          .writeText(transferLink)
+                          .catch(() => {});
+                        setCopiedTransfer(true);
+                        setTimeout(() => setCopiedTransfer(false), 2500);
+                      }}
+                      className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#e5b454] py-2 text-xs font-extrabold text-[#090b10]"
+                    >
+                      {copiedTransfer ? (
+                        <Check className="h-3.5 w-3.5" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" />
+                      )}
+                      {copiedTransfer ? "Link Copied!" : "Copy 1-Tap Sign-In Link"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleGenerateDeviceTransfer}
+                      className="rounded-xl border border-white/15 px-3 py-2 text-xs font-bold text-slate-300 hover:bg-white/5"
+                    >
+                      New
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <ChangePasswordCard />
+          </div>
         ) : (
           <div className="rounded-2xl border border-white/10 bg-[#141821] p-6 text-center text-xs text-slate-400">
             Please sign in to manage your account password.
@@ -799,9 +890,9 @@ export function MoreView({
     ...(user
       ? [
           {
-            label: "Account Security (Change Password)",
-            sub: "Update your password & sign out other devices",
-            icon: KeyRound,
+            label: "Open on Another Phone / Security",
+            sub: "1-tap QR sign-in for new phone & change password",
+            icon: Smartphone,
             onClick: () => onNavigate("security"),
           },
         ]

@@ -126,7 +126,7 @@ export function MembersView({
 }: MembersViewProps) {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<
-    "ALL" | "PENDING" | "DOWNLINE" | "LEADERS" | "NEW_BELIEVERS"
+    "ALL" | "PENDING" | "FOLLOW_UP" | "DOWNLINE" | "LEADERS" | "NEW_BELIEVERS"
   >(initialFilter);
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -228,9 +228,19 @@ export function MembersView({
     code: string;
     memberName: string;
     loginHint: string;
+    recoveryUrl?: string;
     expiresMinutes: number;
   } | null>(null);
   const [copiedRecovery, setCopiedRecovery] = useState(false);
+
+  // Pastoral Follow-Up & Journey Care modal state
+  const [showFollowUpModal, setShowFollowUpModal] = useState(false);
+  const [fuStatus, setFuStatus] = useState<"PENDING" | "CONTACTED" | "FOLLOWED_UP">(
+    "FOLLOWED_UP"
+  );
+  const [fuNotes, setFuNotes] = useState("");
+  const [fuStage, setFuStage] = useState(1);
+  const [savingFollowUp, setSavingFollowUp] = useState(false);
 
   const memberById = new Map(members.map((m) => [m.id, m]));
   const selectedMember = selectedId ? memberById.get(selectedId) || null : null;
@@ -258,6 +268,23 @@ export function MembersView({
     (m) => m.memberStatus === "NEW_BELIEVER" || m.memberStatus === "FIRST_TIMER"
   ).length;
 
+  // Members who joined within last 60 days OR are New Believers / First Timers / In Discipleship
+  const isFollowUpTarget = (m: MemberItem) => {
+    if (m.role === "OWNER") return false;
+    const joinedAgeDays =
+      (Date.now() - new Date(m.joinedAt).getTime()) / (1000 * 60 * 60 * 24);
+    return (
+      m.memberStatus === "NEW_BELIEVER" ||
+      m.memberStatus === "FIRST_TIMER" ||
+      m.memberStatus === "IN_DISCIPLESHIP" ||
+      joinedAgeDays <= 60 ||
+      m.followUpStatus !== "FOLLOWED_UP"
+    );
+  };
+  const needsFollowUpCount = approvedMembers.filter(
+    (m) => isFollowUpTarget(m) && m.followUpStatus !== "FOLLOWED_UP"
+  ).length;
+
   const myDownlineSet = currentMembershipId
     ? collectDownlineIds(currentMembershipId, approvedMembers)
     : new Set<string>();
@@ -265,6 +292,9 @@ export function MembersView({
   const baseList = filter === "PENDING" ? pendingMembers : approvedMembers;
 
   const filtered = baseList.filter((m) => {
+    if (filter === "FOLLOW_UP" && !isFollowUpTarget(m)) {
+      return false;
+    }
     if (filter === "DOWNLINE" && !myDownlineSet.has(m.id)) {
       return false;
     }
@@ -380,6 +410,10 @@ export function MembersView({
             address: m.address,
             ministryTeam: m.ministryTeam,
             discipleshipStage: m.discipleshipStage,
+            followUpStatus: m.followUpStatus || "PENDING",
+            lastFollowedUpAt: m.lastFollowedUpAt || null,
+            followedUpByName: m.followedUpByName || null,
+            followUpNotes: m.followUpNotes || null,
             invitedByMembershipId: m.invitedByMembershipId || null,
             qrToken: m.qrToken,
             joinedAt: m.joinedAt,
@@ -537,11 +571,68 @@ export function MembersView({
           code: data.code,
           memberName: data.memberName,
           loginHint: data.loginHint,
+          recoveryUrl: data.recoveryUrl,
           expiresMinutes: data.expiresMinutes || 15,
         });
       }
     } finally {
       setIssuingRecovery(false);
+    }
+  }
+
+  function openFollowUpModal(member: MemberItem) {
+    setFuStatus(
+      member.followUpStatus === "CONTACTED"
+        ? "CONTACTED"
+        : member.followUpStatus === "PENDING"
+          ? "FOLLOWED_UP"
+          : "FOLLOWED_UP"
+    );
+    setFuNotes(member.followUpNotes || "");
+    setFuStage(member.discipleshipStage || 1);
+    setShowFollowUpModal(true);
+  }
+
+  async function handleSaveFollowUp(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedMember) return;
+    setSavingFollowUp(true);
+    try {
+      const res = await fetch(`/api/churches/${churchSlug}/members`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          membershipId: selectedMember.id,
+          followUpStatus: fuStatus,
+          followUpNotes: fuNotes.trim() || null,
+          discipleshipStage: fuStage,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.member) {
+        const m = data.member;
+        onMembersChange(
+          members.map((item) =>
+            item.id === selectedMember.id
+              ? {
+                  ...item,
+                  followUpStatus: m.followUpStatus || fuStatus,
+                  lastFollowedUpAt: m.lastFollowedUpAt || null,
+                  followedUpByName: m.followedUpByName || null,
+                  followUpNotes: m.followUpNotes || null,
+                  discipleshipStage: m.discipleshipStage ?? fuStage,
+                }
+              : item
+          )
+        );
+        setShowFollowUpModal(false);
+        setEditNotice(
+          `Follow-up updated for ${selectedMember.fullName}!`
+        );
+        setTimeout(() => setEditNotice(null), 3500);
+      }
+    } finally {
+      setSavingFollowUp(false);
     }
   }
 
@@ -1229,17 +1320,22 @@ export function MembersView({
               </div>
 
               <div className="rounded-2xl border border-white/10 bg-[#0b0e15] p-3 text-[11px] leading-relaxed text-slate-300 space-y-1">
-                <p className="font-bold text-white">Steps for the member:</p>
-                <p>1. Open ChurchOne → tap <strong>Sign In</strong> → tap <strong>Forgot password?</strong></p>
-                <p>2. Tap <strong>&quot;I Have a 6-Digit Pastor Recovery Code&quot;</strong></p>
-                <p>3. Enter <strong>{recoveryInfo.loginHint}</strong>, code <strong>{recoveryInfo.code}</strong>, and their new password.</p>
+                <p className="font-bold text-white">Easiest Way (1-Tap Link):</p>
+                <p>
+                  Send the copied link below to{" "}
+                  <strong className="text-white">{recoveryInfo.memberName}</strong>. When they tap it on their new phone, their number (
+                  <strong className="text-[#e5b454]">{recoveryInfo.loginHint}</strong>) and code (
+                  <strong className="text-[#e5b454]">{recoveryInfo.code}</strong>) are already pre-filled — they just set a new password!
+                </p>
               </div>
 
               <div className="flex gap-2">
                 <button
                   type="button"
                   onClick={async () => {
-                    const msg = `ChurchOne Password Reset for ${recoveryInfo.memberName}:\n1. Open ChurchOne -> Sign In -> Forgot Password\n2. Tap "I Have a 6-Digit Pastor Recovery Code"\n3. Enter: ${recoveryInfo.loginHint}\n4. Code: ${recoveryInfo.code} (valid ${recoveryInfo.expiresMinutes} mins)\n5. Set your new password.`;
+                    const msg = recoveryInfo.recoveryUrl
+                      ? `ChurchOne Password Reset for ${recoveryInfo.memberName}:\nTap this 1-tap link on your new phone (valid ${recoveryInfo.expiresMinutes} mins):\n${recoveryInfo.recoveryUrl}\n\n(Login ID: ${recoveryInfo.loginHint} | Code: ${recoveryInfo.code})`
+                      : `ChurchOne Password Reset for ${recoveryInfo.memberName}:\n1. Open ChurchOne -> Sign In -> Forgot Password\n2. Tap "I Have a 6-Digit Pastor Recovery Code"\n3. Enter: ${recoveryInfo.loginHint}\n4. Code: ${recoveryInfo.code} (valid ${recoveryInfo.expiresMinutes} mins)\n5. Set your new password.`;
                     await navigator.clipboard.writeText(msg).catch(() => {});
                     setCopiedRecovery(true);
                     setTimeout(() => setCopiedRecovery(false), 2500);
@@ -1247,7 +1343,7 @@ export function MembersView({
                   className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-sky-500 py-2.5 text-xs font-extrabold text-[#090b10] hover:bg-sky-400"
                 >
                   <Copy className="h-3.5 w-3.5" />
-                  {copiedRecovery ? "Instructions Copied!" : "Copy to Send"}
+                  {copiedRecovery ? "1-Tap Link & Code Copied!" : "Copy 1-Tap Reset Link"}
                 </button>
                 <button
                   type="button"
@@ -1261,12 +1357,163 @@ export function MembersView({
           </div>
         )}
 
-        {/* Discipleship Journey 5-Stage Tracker */}
+        {/* PASTORAL FOLLOW-UP & JOURNEY WITH CHRIST MODAL */}
+        {showFollowUpModal && canManage && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+            <form
+              onSubmit={handleSaveFollowUp}
+              className="w-full max-w-md space-y-3.5 rounded-3xl border border-[#e5b454]/40 bg-[#121620] p-6"
+            >
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-base font-extrabold text-white">
+                    Log Member Follow-Up
+                  </h3>
+                  <p className="text-xs text-[#e5b454]">
+                    {selectedMember.fullName}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowFollowUpModal(false)}
+                  className="rounded-lg p-1 text-slate-400 hover:bg-white/10"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
+                  Follow-Up Status
+                </label>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(
+                    [
+                      { id: "PENDING", label: "Needs Follow-Up" },
+                      { id: "CONTACTED", label: "Contacted" },
+                      { id: "FOLLOWED_UP", label: "Followed Up ✓" },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setFuStatus(opt.id)}
+                      className={`rounded-xl border px-2 py-2 text-[11px] font-extrabold transition ${
+                        fuStatus === opt.id
+                          ? "border-[#e5b454] bg-[#e5b454]/20 text-[#e5b454]"
+                          : "border-white/10 bg-[#0b0e15] text-slate-400 hover:text-white"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
+                  Journey with Christ Level (1–5)
+                </label>
+                <select
+                  value={fuStage}
+                  onChange={(e) => setFuStage(Number(e.target.value))}
+                  className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3 py-2.5 text-xs text-white"
+                >
+                  {DISCIPLESHIP_STAGES.map((st) => (
+                    <option key={st.stage} value={st.stage}>
+                      Level {st.stage}: {st.title}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
+                  Pastoral Care / Follow-Up Notes
+                </label>
+                <textarea
+                  rows={3}
+                  value={fuNotes}
+                  onChange={(e) => setFuNotes(e.target.value)}
+                  placeholder="e.g., Called & prayed together, invited to Wednesday Life Group, started Lesson 1..."
+                  className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3.5 py-2.5 text-xs text-white outline-none focus:border-[#e5b454]"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={savingFollowUp}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#e5b454] py-3 text-sm font-extrabold text-[#090b10]"
+              >
+                {savingFollowUp && (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                )}
+                Save Follow-Up Record
+              </button>
+            </form>
+          </div>
+        )}
+
+        {/* Discipleship Journey 5-Stage Tracker + New Member Follow-Up Care */}
         {(profileTab === "overview" || profileTab === "discipleship") && (
-          <div className="rounded-3xl border border-white/10 bg-[#141821] p-5">
+          <div className="space-y-3">
+            {/* Pastoral Follow-Up Care Card (Visible to Pastors & Leaders!) */}
+            {canManage && selectedMember.role !== "OWNER" && (
+              <div
+                className={`rounded-3xl border p-4 space-y-2.5 ${
+                  selectedMember.followUpStatus === "FOLLOWED_UP"
+                    ? "border-emerald-500/35 bg-emerald-500/10"
+                    : selectedMember.followUpStatus === "CONTACTED"
+                      ? "border-amber-500/40 bg-amber-500/10"
+                      : "border-rose-500/40 bg-rose-500/10"
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-300">
+                      Journey with Christ • Follow-Up Care
+                    </p>
+                    <p className="mt-0.5 text-sm font-extrabold text-white">
+                      {selectedMember.followUpStatus === "FOLLOWED_UP"
+                        ? "✅ Followed Up"
+                        : selectedMember.followUpStatus === "CONTACTED"
+                          ? "🟡 Contacted (In Progress)"
+                          : "🔴 Needs Pastoral Follow-Up"}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openFollowUpModal(selectedMember)}
+                    className="rounded-xl bg-[#e5b454] px-3.5 py-2 text-xs font-extrabold text-[#090b10] hover:brightness-110"
+                  >
+                    Log Follow-Up
+                  </button>
+                </div>
+
+                {selectedMember.lastFollowedUpAt && (
+                  <p className="text-[11px] text-slate-300">
+                    Last follow-up:{" "}
+                    <strong className="text-white">
+                      {formatDateTime(selectedMember.lastFollowedUpAt)}
+                    </strong>
+                    {selectedMember.followedUpByName
+                      ? ` by ${selectedMember.followedUpByName}`
+                      : ""}
+                  </p>
+                )}
+
+                {selectedMember.followUpNotes && (
+                  <p className="rounded-xl border border-white/10 bg-[#0b0e15]/80 px-3 py-2 text-xs text-slate-200">
+                    {selectedMember.followUpNotes}
+                  </p>
+                )}
+              </div>
+            )}
+
+            <div className="rounded-3xl border border-white/10 bg-[#141821] p-5">
             <div className="mb-4 flex items-center justify-between">
               <h4 className="text-sm font-bold text-white">
-                Discipleship Journey (Indicator Level)
+                Discipleship Journey (Journey with Christ)
               </h4>
               {canManage && (
                 <span className="text-[10px] text-[#e5b454]">
@@ -1312,6 +1559,7 @@ export function MembersView({
                   </button>
                 );
               })}
+            </div>
             </div>
           </div>
         )}
@@ -1812,6 +2060,14 @@ export function MembersView({
                   },
                 ]
               : []),
+            ...(canManage
+              ? [
+                  {
+                    id: "FOLLOW_UP" as const,
+                    label: `Follow-Up (${needsFollowUpCount} pending)`,
+                  },
+                ]
+              : []),
             ...(currentMembershipId
               ? [{ id: "DOWNLINE" as const, label: `My Downline (${myDownlineSet.size})` }]
               : []),
@@ -1965,6 +2221,23 @@ export function MembersView({
                       <span className="rounded-full bg-purple-500/15 px-1.5 py-0.5 text-[9px] font-bold text-purple-300">
                         Lv {m.discipleshipStage}/5
                       </span>
+                      {canManage && m.role !== "OWNER" && (
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[9px] font-extrabold ${
+                            m.followUpStatus === "FOLLOWED_UP"
+                              ? "bg-emerald-500/15 text-emerald-300"
+                              : m.followUpStatus === "CONTACTED"
+                                ? "bg-amber-500/20 text-amber-300"
+                                : "bg-rose-500/20 text-rose-300"
+                          }`}
+                        >
+                          {m.followUpStatus === "FOLLOWED_UP"
+                            ? "Followed Up ✓"
+                            : m.followUpStatus === "CONTACTED"
+                              ? "Contacted"
+                              : "Needs Follow-Up"}
+                        </span>
+                      )}
                     </div>
                     <p className="mt-0.5 truncate text-[11px] text-slate-400">
                       {AGE_GROUP_LABELS[m.ageGroup] || m.ageGroup}

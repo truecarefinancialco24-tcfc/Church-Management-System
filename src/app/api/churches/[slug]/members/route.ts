@@ -72,6 +72,8 @@ const updateMemberSchema = z.object({
   address: z.string().trim().max(200).nullable().optional(),
   familyName: z.string().trim().max(100).nullable().optional(),
   discipleshipStage: z.number().int().min(1).max(5).optional(),
+  followUpStatus: z.enum(["PENDING", "CONTACTED", "FOLLOWED_UP"]).optional(),
+  followUpNotes: z.string().trim().max(500).nullable().optional(),
   invitedByMembershipId: z.string().trim().max(80).nullable().optional(),
   lifeGroupId: z.string().trim().max(80).nullable().optional(),
   avatarUrl: z.string().trim().max(260000).nullable().optional(),
@@ -440,6 +442,20 @@ export async function PATCH(
         ...(parsed.data.discipleshipStage !== undefined
           ? { discipleshipStage: parsed.data.discipleshipStage }
           : {}),
+        ...(parsed.data.followUpStatus !== undefined
+          ? {
+              followUpStatus: parsed.data.followUpStatus,
+              lastFollowedUpAt:
+                parsed.data.followUpStatus === "PENDING" ? null : new Date(),
+              followedUpByName:
+                parsed.data.followUpStatus === "PENDING"
+                  ? null
+                  : user.fullName,
+            }
+          : {}),
+        ...(parsed.data.followUpNotes !== undefined
+          ? { followUpNotes: parsed.data.followUpNotes || null }
+          : {}),
         ...(safeInviterId !== undefined
           ? { invitedByMembershipId: safeInviterId }
           : {}),
@@ -483,6 +499,19 @@ export async function PATCH(
         entityType: "ChurchMembership",
         entityId: target.id,
         details: `Updated ${target.user.fullName} discipleship journey to Stage ${parsed.data.discipleshipStage}`,
+      });
+    } else if (parsed.data.followUpStatus !== undefined) {
+      await logAudit({
+        churchId: church.id,
+        actorId: user.id,
+        action: "MEMBER_FOLLOW_UP_LOGGED",
+        entityType: "ChurchMembership",
+        entityId: target.id,
+        details: `Marked ${target.user.fullName} follow-up as ${parsed.data.followUpStatus}${
+          parsed.data.followUpNotes
+            ? `: ${parsed.data.followUpNotes.slice(0, 100)}`
+            : ""
+        }`,
       });
     }
 

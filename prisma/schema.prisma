@@ -129,7 +129,12 @@ model ChurchMembership {
   address               String?
   ministryTeam          String?
   // 1: Discover Life | 2: Life Group Journey | 3: Encounter | 4: Growth Journey | 5: Leadership
-  discipleshipStage     Int      @default(1)
+  discipleshipStage     Int       @default(1)
+  // Follow-up tracking for New Believers & new members: PENDING | CONTACTED | FOLLOWED_UP
+  followUpStatus        String    @default("PENDING")
+  lastFollowedUpAt      DateTime?
+  followedUpByName      String?
+  followUpNotes         String?
   // Inviter / Discipler membership ID for leader downline tree
   invitedByMembershipId String?
   qrToken               String   @unique

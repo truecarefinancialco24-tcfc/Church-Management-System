@@ -1057,6 +1057,7 @@ export function ChurchPortalClient({
               <LifeGroupsView
                 churchSlug={church.slug}
                 groups={groups}
+                members={members}
                 currentMembershipId={membership?.id ?? null}
                 canManage={permissions.canAccessAdmin}
                 onGroupsChange={setGroups}

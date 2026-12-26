@@ -45,28 +45,32 @@ function readRuntimeEnv(key: string): string {
  */
 export function normalizePhoneNumber(raw?: string | null): string | null {
   if (!raw) return null;
-  const cleaned = raw.trim().replace(/[\s\-().]/g, "");
-  if (!cleaned) return null;
+  // Strip ALL non-digit characters (including hidden Unicode copy-paste marks, en-dashes, spaces) except leading '+'
+  const trimmed = raw.trim();
+  const hasLeadingPlus = trimmed.startsWith("+");
+  const digitsOnly = trimmed.replace(/\D/g, "");
+  if (!digitsOnly) return null;
+  const cleaned = hasLeadingPlus ? `+${digitsOnly}` : digitsOnly;
 
-  // Philippine formats (including accidental +6309... / 6309...)
+  // Philippine formats (including accidental +6309... / 6309... / 00639...)
+  if (/^\+?00639\d{9}$/.test(cleaned)) {
+    return `+63${digitsOnly.slice(-10)}`;
+  }
   if (/^\+?6309\d{9}$/.test(cleaned)) {
-    return `+63${cleaned.slice(-10)}`;
+    return `+63${digitsOnly.slice(-10)}`;
   }
-  if (/^09\d{9}$/.test(cleaned)) {
-    return `+63${cleaned.slice(1)}`;
+  if (/^09\d{9}$/.test(digitsOnly)) {
+    return `+63${digitsOnly.slice(1)}`;
   }
-  if (/^9\d{9}$/.test(cleaned)) {
-    return `+63${cleaned}`;
+  if (/^9\d{9}$/.test(digitsOnly)) {
+    return `+63${digitsOnly}`;
   }
-  if (/^639\d{9}$/.test(cleaned)) {
-    return `+${cleaned}`;
-  }
-  if (/^\+639\d{9}$/.test(cleaned)) {
-    return cleaned;
+  if (/^639\d{9}$/.test(digitsOnly)) {
+    return `+${digitsOnly}`;
   }
 
   // Generic international E.164 (+ followed by 8-15 digits)
-  if (/^\+\d{8,15}$/.test(cleaned)) {
+  if (hasLeadingPlus && /^\+\d{8,15}$/.test(cleaned)) {
     return cleaned;
   }
 

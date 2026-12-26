@@ -101,6 +101,10 @@ export interface MemberItem {
   address: string | null;
   ministryTeam: string | null;
   discipleshipStage: number;
+  followUpStatus: string;
+  lastFollowedUpAt: string | null;
+  followedUpByName: string | null;
+  followUpNotes: string | null;
   invitedByMembershipId: string | null;
   qrToken: string;
   joinedAt: string;

@@ -374,6 +374,12 @@ export default async function ChurchPortalPage({
         address: m.address,
         ministryTeam: m.ministryTeam,
         discipleshipStage: m.discipleshipStage,
+        followUpStatus: m.followUpStatus,
+        lastFollowedUpAt: m.lastFollowedUpAt
+          ? m.lastFollowedUpAt.toISOString()
+          : null,
+        followedUpByName: m.followedUpByName,
+        followUpNotes: m.followUpNotes,
         invitedByMembershipId: m.invitedByMembershipId,
         qrToken: m.qrToken,
         joinedAt: m.joinedAt.toISOString(),

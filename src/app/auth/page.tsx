@@ -49,8 +49,16 @@ function AuthFormInner() {
   const searchParams = useSearchParams();
   const churchSlugParam = searchParams.get("church") || "";
   const refLeaderParam = searchParams.get("ref") || "";
-  const initialModeParam =
-    searchParams.get("mode") === "register" ? "register" : "login";
+  const modeParam = searchParams.get("mode");
+  const recoverIdParam = searchParams.get("id") || "";
+  const recoverCodeParam = searchParams.get("code") || "";
+  const transferErrorParam = searchParams.get("error") || "";
+  const initialModeParam: "login" | "register" | "forgot" =
+    modeParam === "register"
+      ? "register"
+      : modeParam === "recover" || modeParam === "forgot"
+        ? "forgot"
+        : "login";
 
   const [mode, setMode] = useState<"login" | "register" | "forgot">(
     initialModeParam
@@ -65,8 +73,8 @@ function AuthFormInner() {
   });
 
   // Login & Forgot Password shared identifier (Email OR Mobile Number)
-  const [loginIdentifier, setLoginIdentifier] = useState("");
-  const [forgotIdentifier, setForgotIdentifier] = useState("");
+  const [loginIdentifier, setLoginIdentifier] = useState(recoverIdParam);
+  const [forgotIdentifier, setForgotIdentifier] = useState(recoverIdParam);
 
   // Sign Up state
   const [signupMethod, setSignupMethod] = useState<"EMAIL" | "PHONE">("EMAIL");
@@ -84,13 +92,30 @@ function AuthFormInner() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
 
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(
+    transferErrorParam === "expired_transfer"
+      ? "That device sign-in link has expired. Generate a fresh QR/link from your other phone."
+      : transferErrorParam === "invalid_transfer" ||
+          transferErrorParam === "transfer_failed"
+        ? "That device sign-in link was already used or invalid. Generate a new one from your other phone."
+        : null
+  );
+  const [notice, setNotice] = useState<string | null>(
+    modeParam === "recover" && recoverIdParam && recoverCodeParam
+      ? "Your Pastor Recovery Code is pre-filled! Just set your new password below."
+      : null
+  );
   const [loading, setLoading] = useState(false);
 
   // Forgot Password OTP flow
-  const [otpStep, setOtpStep] = useState<"request" | "verify">("request");
-  const [otpCode, setOtpCode] = useState("");
+  const [otpStep, setOtpStep] = useState<"request" | "verify">(
+    modeParam === "recover" && (recoverIdParam || recoverCodeParam)
+      ? "verify"
+      : "request"
+  );
+  const [otpCode, setOtpCode] = useState(
+    recoverCodeParam.replace(/\D/g, "").slice(0, 6)
+  );
   const [newPassword, setNewPassword] = useState("");
   const [confirmNewPassword, setConfirmNewPassword] = useState("");
 

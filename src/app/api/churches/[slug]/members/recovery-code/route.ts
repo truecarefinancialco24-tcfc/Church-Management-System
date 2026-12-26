@@ -129,12 +129,22 @@ export async function POST(
     const loginHint = normalizedPhone
       ? formatDisplayPhone(normalizedPhone)
       : realEmail || target.user.email;
+    const rawLoginParam = normalizedPhone
+      ? normalizedPhone.startsWith("+63")
+        ? `0${normalizedPhone.slice(3)}`
+        : normalizedPhone
+      : realEmail || target.user.email;
+    const origin = new URL(request.url).origin;
+    const recoveryUrl = `${origin}/auth?mode=recover&id=${encodeURIComponent(
+      rawLoginParam
+    )}&code=${encodeURIComponent(code)}`;
 
     return NextResponse.json({
       ok: true,
       code,
       memberName: target.user.fullName,
       loginHint,
+      recoveryUrl,
       expiresMinutes: 15,
     });
   } catch (error) {

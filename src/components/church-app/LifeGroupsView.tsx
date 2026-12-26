@@ -2,13 +2,18 @@
 
 import { useState } from "react";
 import {
+  Check,
   ChevronRight,
   Clock,
   Loader2,
+  Pencil,
   Plus,
   Search,
+  Trash2,
   UserCheck,
+  UserMinus,
   UserPlus,
+  Users,
   UsersRound,
   Video,
   X,
@@ -16,12 +21,15 @@ import {
 import {
   LIFE_GROUP_CATEGORIES,
   LIFE_GROUP_CATEGORY_LABELS,
+  ROLE_LABELS,
+  STATUS_LABELS,
 } from "@/lib/format";
-import { LifeGroupItem } from "./types";
+import { LifeGroupItem, MemberItem } from "./types";
 
 interface LifeGroupsViewProps {
   churchSlug: string;
   groups: LifeGroupItem[];
+  members: MemberItem[];
   currentMembershipId: string | null;
   canManage: boolean;
   onGroupsChange: (next: LifeGroupItem[]) => void;
@@ -40,6 +48,7 @@ const GROUP_COLORS = [
 export function LifeGroupsView({
   churchSlug,
   groups,
+  members,
   currentMembershipId,
   canManage,
   onGroupsChange,
@@ -48,9 +57,11 @@ export function LifeGroupsView({
   const [search, setSearch] = useState("");
   const [catFilter, setCatFilter] = useState<string>("ALL");
   const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [togglingKey, setTogglingKey] = useState<string | null>(null);
 
-  const [showCreate, setShowCreate] = useState(false);
+  // Create or Edit Life Group Modal
+  const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
+  const [showGroupModal, setShowGroupModal] = useState(false);
   const [name, setName] = useState("");
   const [category, setCategory] = useState<string>("LIFE_GROUP");
   const [leaderName, setLeaderName] = useState("");
@@ -58,12 +69,29 @@ export function LifeGroupsView({
   const [description, setDescription] = useState("");
   const [color, setColor] = useState("#e5b454");
   const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [modalError, setModalError] = useState<string | null>(null);
+
+  // Manage Members Modal (Pastors & Leaders pick who to add/remove in a Life Group!)
+  const [manageMembersGroupId, setManageMembersGroupId] = useState<string | null>(
+    null
+  );
+  const [memberSearch, setMemberSearch] = useState("");
+
+  const approvedMembers = members.filter(
+    (m) => m.memberStatus !== "PENDING_APPROVAL"
+  );
+  const manageMembersGroup = manageMembersGroupId
+    ? groups.find((g) => g.id === manageMembersGroupId) || null
+    : null;
 
   const filtered = groups.filter((g) => {
     if (catFilter !== "ALL" && g.category !== catFilter) return false;
     const q = search.toLowerCase().trim();
     if (!q) return true;
-    const catLabel = (LIFE_GROUP_CATEGORY_LABELS[g.category] || g.category).toLowerCase();
+    const catLabel = (
+      LIFE_GROUP_CATEGORY_LABELS[g.category] || g.category
+    ).toLowerCase();
     return (
       g.name.toLowerCase().includes(q) ||
       (g.leaderName && g.leaderName.toLowerCase().includes(q)) ||
@@ -71,24 +99,71 @@ export function LifeGroupsView({
     );
   });
 
-  async function handleCreateGroup(e: React.FormEvent) {
+  function openCreateModal() {
+    setEditingGroupId(null);
+    setName("");
+    setCategory("LIFE_GROUP");
+    setLeaderName("");
+    setSchedule("");
+    setDescription("");
+    setColor("#e5b454");
+    setModalError(null);
+    setShowGroupModal(true);
+  }
+
+  function openEditModal(g: LifeGroupItem) {
+    setEditingGroupId(g.id);
+    setName(g.name);
+    setCategory(g.category || "LIFE_GROUP");
+    setLeaderName(g.leaderName || "");
+    setSchedule(g.schedule || "");
+    setDescription(g.description || "");
+    setColor(g.color || "#e5b454");
+    setModalError(null);
+    setShowGroupModal(true);
+  }
+
+  async function handleSaveGroup(e: React.FormEvent) {
     e.preventDefault();
     setSaving(true);
+    setModalError(null);
     try {
+      const isEdit = Boolean(editingGroupId);
       const res = await fetch(`/api/churches/${churchSlug}/life-groups`, {
-        method: "POST",
+        method: isEdit ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          name,
+          ...(isEdit ? { lifeGroupId: editingGroupId } : {}),
+          name: name.trim(),
           category,
           color,
-          leaderName: leaderName || undefined,
-          schedule: schedule || undefined,
-          description: description || undefined,
+          leaderName: leaderName.trim() || null,
+          schedule: schedule.trim() || null,
+          description: description.trim() || null,
         }),
       });
       const data = await res.json();
-      if (res.ok && data.group) {
+      if (!res.ok) {
+        setModalError(data.error || "Could not save Life Group.");
+        return;
+      }
+      if (isEdit && data.group) {
+        onGroupsChange(
+          groups.map((g) =>
+            g.id === editingGroupId
+              ? {
+                  ...g,
+                  name: data.group.name,
+                  category: data.group.category,
+                  color: data.group.color,
+                  leaderName: data.group.leaderName,
+                  schedule: data.group.schedule,
+                  description: data.group.description,
+                }
+              : g
+          )
+        );
+      } else if (data.group) {
         onGroupsChange([
           ...groups,
           {
@@ -103,43 +178,73 @@ export function LifeGroupsView({
             memberNames: [],
           },
         ]);
-        setName("");
-        setLeaderName("");
-        setSchedule("");
-        setDescription("");
-        setShowCreate(false);
       }
+      setShowGroupModal(false);
     } finally {
       setSaving(false);
     }
   }
 
-  async function handleToggleSelf(group: LifeGroupItem) {
-    if (!currentMembershipId) return;
-    setTogglingId(group.id);
+  async function handleDeleteGroup(groupId: string) {
+    setDeletingId(groupId);
+    try {
+      const res = await fetch(
+        `/api/churches/${churchSlug}/life-groups?lifeGroupId=${encodeURIComponent(
+          groupId
+        )}`,
+        { method: "DELETE" }
+      );
+      if (res.ok) {
+        onGroupsChange(groups.filter((g) => g.id !== groupId));
+        if (expandedId === groupId) setExpandedId(null);
+        setShowGroupModal(false);
+      }
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
+  async function handleToggleMembership(
+    group: LifeGroupItem,
+    membershipId: string,
+    fallbackName?: string
+  ) {
+    const key = `${group.id}:${membershipId}`;
+    setTogglingKey(key);
     try {
       const res = await fetch(`/api/churches/${churchSlug}/life-groups`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           lifeGroupId: group.id,
-          membershipId: currentMembershipId,
+          membershipId,
         }),
       });
       if (res.ok) {
         const data = await res.json();
+        const resolvedName =
+          data.memberName ||
+          fallbackName ||
+          members.find((m) => m.id === membershipId)?.fullName ||
+          "Member";
+
         onGroupsChange(
           groups.map((g) => {
             if (g.id !== group.id) return g;
             const nextIds = data.joined
-              ? [...g.memberIds, currentMembershipId]
-              : g.memberIds.filter((id) => id !== currentMembershipId);
-            return { ...g, memberIds: nextIds };
+              ? Array.from(new Set([...g.memberIds, membershipId]))
+              : g.memberIds.filter((id) => id !== membershipId);
+            const nextNames = nextIds.map(
+              (id) =>
+                members.find((m) => m.id === id)?.fullName ||
+                (id === membershipId ? resolvedName : "Member")
+            );
+            return { ...g, memberIds: nextIds, memberNames: nextNames };
           })
         );
       }
     } finally {
-      setTogglingId(null);
+      setTogglingKey(null);
     }
   }
 
@@ -156,7 +261,7 @@ export function LifeGroupsView({
         </div>
         {canManage && (
           <button
-            onClick={() => setShowCreate(true)}
+            onClick={openCreateModal}
             className="flex h-9 w-9 items-center justify-center rounded-full bg-[#e5b454] text-[#090b10] shadow-md transition hover:brightness-110"
             title="Create Group / Ministry"
           >
@@ -233,13 +338,16 @@ export function LifeGroupsView({
                   </div>
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <h3 className="truncate text-sm font-bold text-white">{g.name}</h3>
+                      <h3 className="truncate text-sm font-bold text-white">
+                        {g.name}
+                      </h3>
                       <span className="rounded-full bg-white/10 px-2 py-0.5 text-[9px] font-bold text-[#e5b454]">
                         {LIFE_GROUP_CATEGORY_LABELS[g.category] || g.category}
                       </span>
                     </div>
                     <p className="text-xs text-slate-300">
-                      {g.memberIds.length} Member{g.memberIds.length === 1 ? "" : "s"}
+                      {g.memberIds.length} Member
+                      {g.memberIds.length === 1 ? "" : "s"}
                     </p>
                     {g.leaderName && (
                       <p className="truncate text-[11px] text-slate-400">
@@ -266,23 +374,98 @@ export function LifeGroupsView({
                   {g.description && (
                     <p className="text-xs text-slate-400">{g.description}</p>
                   )}
-                  {g.memberNames.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {g.memberNames.map((n, idx) => (
-                        <span
-                          key={idx}
-                          className="rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] text-slate-200"
+
+                  {/* Members List */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        Group Members ({g.memberIds.length})
+                      </p>
+                      {canManage && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMemberSearch("");
+                            setManageMembersGroupId(g.id);
+                          }}
+                          className="inline-flex items-center gap-1 text-[11px] font-extrabold text-[#e5b454] hover:underline"
                         >
-                          {n}
-                        </span>
-                      ))}
+                          <Users className="h-3 w-3" />
+                          + Add / Remove Members
+                        </button>
+                      )}
                     </div>
-                  )}
-                  {currentMembershipId && (
-                    <div className="flex flex-wrap items-center gap-2">
+                    {g.memberNames.length === 0 ? (
+                      <p className="text-[11px] italic text-slate-500">
+                        No members added yet.
+                      </p>
+                    ) : (
+                      <div className="flex flex-wrap gap-1.5">
+                        {g.memberIds.map((mid, idx) => {
+                          const mName =
+                            members.find((m) => m.id === mid)?.fullName ||
+                            g.memberNames[idx] ||
+                            "Member";
+                          return (
+                            <span
+                              key={mid}
+                              className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] text-slate-200"
+                            >
+                              {mName}
+                              {canManage && (
+                                <button
+                                  type="button"
+                                  disabled={togglingKey === `${g.id}:${mid}`}
+                                  onClick={() =>
+                                    handleToggleMembership(g, mid, mName)
+                                  }
+                                  className="ml-0.5 rounded-full p-0.5 text-slate-400 hover:bg-rose-500/20 hover:text-rose-300"
+                                  title={`Remove ${mName}`}
+                                >
+                                  <X className="h-2.5 w-2.5" />
+                                </button>
+                              )}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Action Buttons */}
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    {canManage && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(g)}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-[#e5b454]/40 bg-[#e5b454]/10 px-3 py-2 text-xs font-extrabold text-[#e5b454] hover:bg-[#e5b454]/20"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                          Edit Group
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMemberSearch("");
+                            setManageMembersGroupId(g.id);
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-sky-400/40 bg-sky-500/15 px-3 py-2 text-xs font-extrabold text-sky-300 hover:bg-sky-500/25"
+                        >
+                          <UserPlus className="h-3.5 w-3.5" />
+                          Manage Members
+                        </button>
+                      </>
+                    )}
+
+                    {currentMembershipId && (
                       <button
-                        disabled={togglingId === g.id}
-                        onClick={() => handleToggleSelf(g)}
+                        disabled={
+                          togglingKey === `${g.id}:${currentMembershipId}`
+                        }
+                        onClick={() =>
+                          handleToggleMembership(g, currentMembershipId)
+                        }
                         className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
                           isMember
                             ? "border border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
@@ -301,24 +484,24 @@ export function LifeGroupsView({
                           </>
                         )}
                       </button>
+                    )}
 
-                      {onStartGroupVideoCall && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onStartGroupVideoCall({
-                              roomCode: `ch1lg-${g.id.slice(-10)}`,
-                              title: `${g.name} — Online Video Call`,
-                            })
-                          }
-                          className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-extrabold text-[#090b10] hover:bg-emerald-400"
-                        >
-                          <Video className="h-3.5 w-3.5" />
-                          Join Group Video Call
-                        </button>
-                      )}
-                    </div>
-                  )}
+                    {currentMembershipId && onStartGroupVideoCall && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onStartGroupVideoCall({
+                            roomCode: `ch1lg-${g.id.slice(-10)}`,
+                            title: `${g.name} — Online Video Call`,
+                          })
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-extrabold text-[#090b10] hover:bg-emerald-400"
+                      >
+                        <Video className="h-3.5 w-3.5" />
+                        Join Group Video Call
+                      </button>
+                    )}
+                  </div>
                 </div>
               )}
             </div>
@@ -326,22 +509,148 @@ export function LifeGroupsView({
         })}
       </div>
 
-      {/* Create Life Group / Ministry Modal */}
-      {showCreate && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-3xl border border-white/10 bg-[#121620] p-6">
-            <div className="mb-4 flex items-center justify-between">
-              <h3 className="text-base font-bold text-white">
-                Create Life Group or Ministry
-              </h3>
+      {/* ================================================================= */}
+      {/* MANAGE LIFE GROUP MEMBERS MODAL (Pastors & Leaders Add / Remove)  */}
+      {/* ================================================================= */}
+      {manageMembersGroup && canManage && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+          <div className="flex max-h-[85vh] w-full max-w-md flex-col rounded-3xl border border-white/10 bg-[#121620] p-5">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h3 className="truncate text-base font-extrabold text-white">
+                  Manage Members — {manageMembersGroup.name}
+                </h3>
+                <p className="text-[11px] text-slate-400">
+                  Tap + Add or Remove to choose who belongs to this Life Group (
+                  {manageMembersGroup.memberIds.length} selected)
+                </p>
+              </div>
               <button
-                onClick={() => setShowCreate(false)}
+                type="button"
+                onClick={() => setManageMembersGroupId(null)}
                 className="rounded-lg p-1 text-slate-400 hover:bg-white/10"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <form onSubmit={handleCreateGroup} className="space-y-3">
+
+            <div className="relative mb-3">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+              <input
+                type="text"
+                value={memberSearch}
+                onChange={(e) => setMemberSearch(e.target.value)}
+                placeholder="Search church members..."
+                className="w-full rounded-xl border border-white/10 bg-[#0b0e15] py-2 pl-9 pr-3 text-xs text-white outline-none focus:border-[#e5b454]"
+              />
+            </div>
+
+            <div className="flex-1 space-y-2 overflow-y-auto pr-1">
+              {approvedMembers
+                .filter((m) => {
+                  const q = memberSearch.toLowerCase().trim();
+                  if (!q) return true;
+                  return (
+                    m.fullName.toLowerCase().includes(q) ||
+                    (m.ministryTitle || "").toLowerCase().includes(q)
+                  );
+                })
+                .map((m) => {
+                  const inGroup = manageMembersGroup.memberIds.includes(m.id);
+                  const busy =
+                    togglingKey === `${manageMembersGroup.id}:${m.id}`;
+                  return (
+                    <div
+                      key={m.id}
+                      className={`flex items-center justify-between gap-2 rounded-2xl border px-3 py-2.5 ${
+                        inGroup
+                          ? "border-emerald-500/40 bg-emerald-500/10"
+                          : "border-white/10 bg-[#0b0e15]"
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-bold text-white">
+                          {m.fullName}
+                        </p>
+                        <p className="truncate text-[10px] text-slate-400">
+                          {m.ministryTitle || ROLE_LABELS[m.role] || m.role} •{" "}
+                          {STATUS_LABELS[m.memberStatus] || m.memberStatus} •
+                          Level {m.discipleshipStage}/5
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          handleToggleMembership(
+                            manageMembersGroup,
+                            m.id,
+                            m.fullName
+                          )
+                        }
+                        className={`inline-flex shrink-0 items-center gap-1 rounded-xl px-3 py-1.5 text-[11px] font-extrabold transition ${
+                          inGroup
+                            ? "border border-rose-500/40 bg-rose-500/15 text-rose-300 hover:bg-rose-500/25"
+                            : "bg-[#e5b454] text-[#090b10] hover:brightness-110"
+                        }`}
+                      >
+                        {busy ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : inGroup ? (
+                          <>
+                            <UserMinus className="h-3 w-3" />
+                            Remove
+                          </>
+                        ) : (
+                          <>
+                            <Check className="h-3 w-3" />
+                            Add
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  );
+                })}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setManageMembersGroupId(null)}
+              className="mt-3 w-full rounded-xl bg-[#e5b454] py-2.5 text-xs font-extrabold text-[#090b10]"
+            >
+              Done
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* CREATE OR EDIT LIFE GROUP / MINISTRY MODAL                        */}
+      {/* ================================================================= */}
+      {showGroupModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-3xl border border-white/10 bg-[#121620] p-6">
+            <div className="mb-4 flex items-center justify-between">
+              <h3 className="text-base font-bold text-white">
+                {editingGroupId
+                  ? "Edit Life Group or Ministry"
+                  : "Create Life Group or Ministry"}
+              </h3>
+              <button
+                onClick={() => setShowGroupModal(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-white/10"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {modalError && (
+              <div className="mb-3 rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-2 text-xs text-rose-200">
+                {modalError}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveGroup} className="space-y-3">
               <input
                 type="text"
                 required
@@ -403,14 +712,31 @@ export function LifeGroupsView({
                   />
                 ))}
               </div>
-              <button
-                type="submit"
-                disabled={saving}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#e5b454] py-3 text-sm font-extrabold text-[#090b10]"
-              >
-                {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-                Create Group
-              </button>
+              <div className="flex gap-2 pt-1">
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#e5b454] py-3 text-sm font-extrabold text-[#090b10]"
+                >
+                  {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+                  {editingGroupId ? "Save Changes" : "Create Group"}
+                </button>
+                {editingGroupId && (
+                  <button
+                    type="button"
+                    disabled={deletingId === editingGroupId}
+                    onClick={() => handleDeleteGroup(editingGroupId)}
+                    className="inline-flex items-center justify-center rounded-xl border border-rose-500/40 bg-rose-500/10 px-3.5 text-rose-400 hover:bg-rose-500/20"
+                    title="Delete Life Group"
+                  >
+                    {deletingId === editingGroupId ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Trash2 className="h-4 w-4" />
+                    )}
+                  </button>
+                )}
+              </div>
             </form>
           </div>
         </div>
