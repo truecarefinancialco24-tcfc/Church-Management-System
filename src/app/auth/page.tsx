@@ -40,12 +40,15 @@ const LOCAL_PREVIEW_ACCOUNTS = [
 function AuthFormInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const nextUrl = searchParams.get("next") || "/";
+  const churchSlugParam = searchParams.get("church") || "";
+  const refLeaderParam = searchParams.get("ref") || "";
+  const initialModeParam = searchParams.get("mode") === "register" ? "register" : "login";
 
-  const [mode, setMode] = useState<"login" | "register" | "forgot">("login");
+  const [mode, setMode] = useState<"login" | "register" | "forgot">(initialModeParam);
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
+  const [ageGroup, setAgeGroup] = useState("ADULT");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -67,7 +70,15 @@ function AuthFormInner() {
       const payload =
         mode === "login"
           ? { email, password }
-          : { fullName, email, phone: phone || undefined, password };
+          : {
+              fullName,
+              email,
+              phone: phone || undefined,
+              password,
+              ...(churchSlugParam ? { churchSlug: churchSlugParam } : {}),
+              ...(refLeaderParam ? { invitedByMembershipId: refLeaderParam } : {}),
+              ageGroup,
+            };
 
       const res = await fetch(endpoint, {
         method: "POST",
@@ -84,6 +95,7 @@ function AuthFormInner() {
       // If Super Admin signs in from /auth without a specific redirect, go straight to /super-admin
       const target =
         searchParams.get("next") ||
+        (churchSlugParam ? `/c/${churchSlugParam}` : null) ||
         (data.user?.isPlatformAdmin ? "/super-admin" : "/");
       router.push(target);
       router.refresh();
@@ -213,6 +225,17 @@ function AuthFormInner() {
               Church Management System
             </p>
           </div>
+
+          {churchSlugParam && (
+            <div className="mb-4 rounded-2xl border border-[#e5b454]/35 bg-[#e5b454]/10 px-3.5 py-2.5 text-center text-xs text-[#f3ca74]">
+              <strong className="block text-white">
+                Joining Church: /c/{churchSlugParam}
+              </strong>
+              <span>
+                Create your account below and you&apos;ll enter your church app automatically!
+              </span>
+            </div>
+          )}
 
           {mode !== "forgot" && (
             <div className="mb-5 grid grid-cols-2 rounded-xl bg-[#090b10] p-1 text-xs font-bold">
@@ -378,6 +401,18 @@ function AuthFormInner() {
                   placeholder="Mobile Number (Optional)"
                   className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-4 py-3 text-sm text-white placeholder:text-slate-500 outline-none focus:border-[#e5b454]"
                 />
+                {churchSlugParam && (
+                  <select
+                    value={ageGroup}
+                    onChange={(e) => setAgeGroup(e.target.value)}
+                    className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-4 py-3 text-sm text-white outline-none focus:border-[#e5b454]"
+                  >
+                    <option value="ADULT">Adult</option>
+                    <option value="YOUNG_PRO">Young Professional</option>
+                    <option value="YOUTH">Youth</option>
+                    <option value="KIDS">Kids</option>
+                  </select>
+                )}
               </>
             )}
 

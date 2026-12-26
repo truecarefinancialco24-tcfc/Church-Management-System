@@ -2,12 +2,16 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { createSession, hashPassword } from "@/lib/auth";
+import { generateMemberQrToken, getChurchBySlug } from "@/lib/tenant";
 
 const registerSchema = z.object({
   fullName: z.string().trim().min(2, "Full name is required").max(100),
   email: z.string().trim().email("Valid email is required").toLowerCase(),
   phone: z.string().trim().max(30).optional(),
   password: z.string().min(6, "Password must be at least 6 characters").max(100),
+  churchSlug: z.string().trim().max(80).optional(),
+  invitedByMembershipId: z.string().trim().max(80).optional(),
+  ageGroup: z.enum(["ADULT", "YOUNG_PRO", "YOUTH", "KIDS"]).optional(),
 });
 
 export async function POST(request: Request) {
@@ -49,6 +53,36 @@ export async function POST(request: Request) {
         isPlatformAdmin: true,
       },
     });
+
+    // If registering directly from a Church QR or Leader Invite QR, auto-join that church!
+    if (parsed.data.churchSlug) {
+      const church = await getChurchBySlug(parsed.data.churchSlug);
+      if (church && church.accountStatus === "ACTIVE") {
+        let verifiedInviterId: string | null = null;
+        if (parsed.data.invitedByMembershipId) {
+          const inviter = await prisma.churchMembership.findFirst({
+            where: {
+              id: parsed.data.invitedByMembershipId,
+              churchId: church.id,
+            },
+            select: { id: true },
+          });
+          if (inviter) verifiedInviterId = inviter.id;
+        }
+        await prisma.churchMembership.create({
+          data: {
+            churchId: church.id,
+            userId: user.id,
+            role: "MEMBER",
+            ministryTitle: "Member",
+            memberStatus: "NEW_BELIEVER",
+            ageGroup: parsed.data.ageGroup || "ADULT",
+            invitedByMembershipId: verifiedInviterId,
+            qrToken: generateMemberQrToken(church.slug),
+          },
+        });
+      }
+    }
 
     await createSession(user.id);
 

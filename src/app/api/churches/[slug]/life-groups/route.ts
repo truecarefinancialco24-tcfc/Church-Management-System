@@ -11,7 +11,21 @@ import { getPlan } from "@/lib/plans";
 
 const createGroupSchema = z.object({
   name: z.string().trim().min(2, "Group name is required").max(80),
-  category: z.enum(["LIFE_GROUP", "YOUTH", "KIDS", "MINISTRY"]).default("LIFE_GROUP"),
+  category: z
+    .enum([
+      "LIFE_GROUP",
+      "YOUTH",
+      "YOUNG_PRO",
+      "KIDS",
+      "WOMEN",
+      "MEN",
+      "WORSHIP",
+      "MEDIA",
+      "PRAYER",
+      "VOLUNTEER",
+      "MINISTRY",
+    ])
+    .default("LIFE_GROUP"),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default("#e5b454"),
   leaderName: z.string().trim().max(100).optional(),
   schedule: z.string().trim().max(120).optional(),

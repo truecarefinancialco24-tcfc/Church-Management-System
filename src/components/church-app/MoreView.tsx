@@ -48,8 +48,9 @@ interface MoreViewProps {
   church: ChurchInfo;
   platformSettings?: PlatformPaymentSettings;
   user: { id: string; fullName: string; email: string } | null;
-  membership: { role: string; qrToken: string; familyName: string | null } | null;
+  membership: { id?: string; role: string; qrToken: string; familyName: string | null } | null;
   permissions: Permissions;
+  hasLiveSermons?: boolean;
   announcements: AnnouncementItem[];
   prayers: PrayerItem[];
   devotionals: DevotionalItem[];
@@ -66,6 +67,7 @@ export function MoreView({
   user,
   membership,
   permissions,
+  hasLiveSermons = false,
   announcements,
   prayers,
   devotionals,
@@ -547,9 +549,13 @@ export function MoreView({
   }
 
   // =========================================================================
-  // SUB-SCREEN: DIGITAL MEMBER QR ID & CHURCH INVITE POSTER
+  // SUB-SCREEN: DIGITAL MEMBER QR ID & CHURCH / LEADER INVITE POSTER
   // =========================================================================
   if (screen === "qrid") {
+    const leaderInviteUrl = membership?.id
+      ? `${inviteUrl}?ref=${membership.id}`
+      : inviteUrl;
+
     return (
       <div className="space-y-4">
         <button
@@ -577,12 +583,41 @@ export function MoreView({
           </div>
         )}
 
+        {membership?.id && user && (
+          <div className="rounded-3xl border border-[#e5b454]/35 bg-[#171510] p-5 text-center">
+            <p className="text-xs font-bold uppercase tracking-widest text-[#e5b454]">
+              My Personal Invite QR (Downline Tracker)
+            </p>
+            <p className="mb-4 mt-1 text-xs text-slate-300">
+              Have new guests scan this QR — when they create their account, they automatically join{" "}
+              <strong>{church.name}</strong> under <strong>{user.fullName}</strong>&apos;s downline!
+            </p>
+            <QrCodeCanvas
+              value={leaderInviteUrl}
+              size={170}
+              label={leaderInviteUrl}
+              downloadFileName={`${church.slug}-leader-invite-qr`}
+            />
+            <button
+              onClick={() => {
+                navigator.clipboard.writeText(leaderInviteUrl);
+                setCopied(true);
+                setTimeout(() => setCopied(false), 2000);
+              }}
+              className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[#e5b454] px-4 py-2 text-xs font-extrabold text-[#090b10]"
+            >
+              {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+              {copied ? "Leader Invite Link Copied!" : "Copy My Personal Invite Link"}
+            </button>
+          </div>
+        )}
+
         <div className="rounded-3xl border border-white/10 bg-[#141821] p-5 text-center">
           <p className="text-xs font-bold uppercase tracking-widest text-emerald-400">
-            Church Welcome QR Poster
+            Official Church Welcome QR Poster
           </p>
           <p className="mb-4 mt-1 text-xs text-slate-400">
-            Scan to open {church.name} directly on any smartphone.
+            Scan to open {church.name} directly on any smartphone and sign up as a member.
           </p>
           <QrCodeCanvas
             value={inviteUrl}
@@ -596,10 +631,10 @@ export function MoreView({
               setCopied(true);
               setTimeout(() => setCopied(false), 2000);
             }}
-            className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[#e5b454] px-4 py-2 text-xs font-extrabold text-[#090b10]"
+            className="mt-4 inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-[#0b0e15] px-4 py-2 text-xs font-extrabold text-white hover:border-[#e5b454]/50"
           >
-            {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-            {copied ? "Link Copied!" : "Copy Church Invite Link"}
+            {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5 text-[#e5b454]" />}
+            {copied ? "Link Copied!" : "Copy Church Welcome Link"}
           </button>
         </div>
       </div>
@@ -641,8 +676,12 @@ export function MoreView({
       onClick: () => onNavigate("attendance"),
     },
     {
-      label: "Finances & Direct Giving",
-      sub: "Tithes, Offerings, Expenses & Church Accounts",
+      label: permissions.canManageFinance
+        ? "Finances & Direct Giving"
+        : "Direct Giving",
+      sub: permissions.canManageFinance
+        ? "Tithes, Offerings, Expenses & Church Accounts"
+        : "Give directly to your church's official accounts",
       icon: HeartHandshake,
       onClick: () => onNavigate("finances"),
     },
@@ -676,11 +715,11 @@ export function MoreView({
       icon: QrCode,
       onClick: () => onNavigate("qrid"),
     },
-    ...(church.customModules.sermonsHub
+    ...(hasLiveSermons || church.customModules.sermonsHub
       ? [
           {
-            label: "Sermons & Livestream Hub (Add-On)",
-            sub: "Watch Sunday replays, YouTube/FB Live & sermon notes",
+            label: "Live Services & Recordings",
+            sub: "Watch Sunday livestreams, YouTube/FB Live & sermon notes",
             icon: PlayCircle,
             onClick: () => onNavigate("sermons"),
           },

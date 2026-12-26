@@ -14,34 +14,62 @@ import { getPlan } from "@/lib/plans";
 
 const createMemberSchema = z.object({
   fullName: z.string().trim().min(2, "Full name is required").max(100),
-  email: z.string().trim().email("Valid email is required").toLowerCase(),
+  email: z
+    .string()
+    .trim()
+    .email("Please enter a valid email or leave blank")
+    .toLowerCase()
+    .or(z.literal(""))
+    .optional(),
   phone: z.string().trim().max(30).optional(),
   role: z.enum(["ADMIN", "TREASURER", "LEADER", "MEMBER"]).default("MEMBER"),
+  ministryTitle: z.string().trim().max(80).optional(),
   memberStatus: z
-    .enum(["ACTIVE", "NEW_BELIEVER", "LEADER", "IN_DISCIPLESHIP", "FIRST_TIMER", "INACTIVE"])
+    .enum([
+      "ACTIVE",
+      "NEW_BELIEVER",
+      "LEADER",
+      "IN_DISCIPLESHIP",
+      "WORKER",
+      "VOLUNTEER",
+      "FIRST_TIMER",
+      "INACTIVE",
+    ])
     .default("ACTIVE"),
-  ageGroup: z.enum(["ADULT", "YOUTH", "KIDS"]).default("ADULT"),
+  ageGroup: z.enum(["ADULT", "YOUNG_PRO", "YOUTH", "KIDS"]).default("ADULT"),
   ministryTeam: z.string().trim().max(80).optional(),
   birthday: z.string().trim().max(20).optional(),
   address: z.string().trim().max(200).optional(),
   familyName: z.string().trim().max(100).optional(),
   discipleshipStage: z.number().int().min(1).max(5).default(1),
   lifeGroupId: z.string().optional(),
+  invitedByMembershipId: z.string().trim().max(80).nullable().optional(),
   avatarUrl: z.string().trim().max(260000).nullable().optional(),
 });
 
 const updateMemberSchema = z.object({
   membershipId: z.string().min(1),
   role: z.enum(["OWNER", "ADMIN", "TREASURER", "LEADER", "MEMBER"]).optional(),
+  ministryTitle: z.string().trim().max(80).nullable().optional(),
   memberStatus: z
-    .enum(["ACTIVE", "NEW_BELIEVER", "LEADER", "IN_DISCIPLESHIP", "FIRST_TIMER", "INACTIVE"])
+    .enum([
+      "ACTIVE",
+      "NEW_BELIEVER",
+      "LEADER",
+      "IN_DISCIPLESHIP",
+      "WORKER",
+      "VOLUNTEER",
+      "FIRST_TIMER",
+      "INACTIVE",
+    ])
     .optional(),
-  ageGroup: z.enum(["ADULT", "YOUTH", "KIDS"]).optional(),
+  ageGroup: z.enum(["ADULT", "YOUNG_PRO", "YOUTH", "KIDS"]).optional(),
   ministryTeam: z.string().trim().max(80).nullable().optional(),
   birthday: z.string().trim().max(20).nullable().optional(),
   address: z.string().trim().max(200).nullable().optional(),
   familyName: z.string().trim().max(100).nullable().optional(),
   discipleshipStage: z.number().int().min(1).max(5).optional(),
+  invitedByMembershipId: z.string().trim().max(80).nullable().optional(),
   avatarUrl: z.string().trim().max(260000).nullable().optional(),
 });
 
@@ -143,15 +171,22 @@ export async function POST(
       );
     }
 
-    let targetUser = await prisma.user.findUnique({
-      where: { email: parsed.data.email },
-    });
+    const providedEmail = parsed.data.email?.trim().toLowerCase() || "";
+    const resolvedEmail =
+      providedEmail ||
+      `member-${church.slug.slice(0, 14)}-${Date.now().toString(36)}${Math.random()
+        .toString(36)
+        .slice(2, 6)}@noemail.churchone.local`;
+
+    let targetUser = providedEmail
+      ? await prisma.user.findUnique({ where: { email: providedEmail } })
+      : null;
 
     if (!targetUser) {
       const tempHash = await hashPassword("password123");
       targetUser = await prisma.user.create({
         data: {
-          email: parsed.data.email,
+          email: resolvedEmail,
           fullName: parsed.data.fullName,
           phone: parsed.data.phone || null,
           avatarUrl: parsed.data.avatarUrl || null,
@@ -173,16 +208,25 @@ export async function POST(
       );
     }
 
-    const safeRole =
-      actor?.role !== "OWNER" && parsed.data.role === "TREASURER"
+    // Leaders can only add regular members under their own downline; Owner/Admin can assign higher roles & any leader
+    const canAssignHighRoles = actor?.role === "OWNER" || actor?.role === "ADMIN";
+    const safeRole = !canAssignHighRoles
+      ? "MEMBER"
+      : actor?.role !== "OWNER" && parsed.data.role === "TREASURER"
         ? "MEMBER"
         : parsed.data.role;
+
+    const inviterId =
+      parsed.data.invitedByMembershipId !== undefined
+        ? parsed.data.invitedByMembershipId || null
+        : actor?.id || null;
 
     const created = await prisma.churchMembership.create({
       data: {
         churchId: church.id,
         userId: targetUser.id,
         role: safeRole,
+        ministryTitle: parsed.data.ministryTitle || null,
         memberStatus: parsed.data.memberStatus,
         ageGroup: parsed.data.ageGroup,
         ministryTeam: parsed.data.ministryTeam || null,
@@ -190,6 +234,7 @@ export async function POST(
         address: parsed.data.address || null,
         familyName: parsed.data.familyName || null,
         discipleshipStage: parsed.data.discipleshipStage,
+        invitedByMembershipId: inviterId,
         qrToken: generateMemberQrToken(church.slug),
         ...(parsed.data.lifeGroupId
           ? {
@@ -309,6 +354,9 @@ export async function PATCH(
       where: { id: target.id },
       data: {
         ...(parsed.data.role ? { role: parsed.data.role } : {}),
+        ...(parsed.data.ministryTitle !== undefined
+          ? { ministryTitle: parsed.data.ministryTitle }
+          : {}),
         ...(parsed.data.memberStatus ? { memberStatus: parsed.data.memberStatus } : {}),
         ...(parsed.data.ageGroup ? { ageGroup: parsed.data.ageGroup } : {}),
         ...(parsed.data.ministryTeam !== undefined ? { ministryTeam: parsed.data.ministryTeam } : {}),
@@ -317,6 +365,9 @@ export async function PATCH(
         ...(parsed.data.familyName !== undefined ? { familyName: parsed.data.familyName } : {}),
         ...(parsed.data.discipleshipStage !== undefined
           ? { discipleshipStage: parsed.data.discipleshipStage }
+          : {}),
+        ...(parsed.data.invitedByMembershipId !== undefined
+          ? { invitedByMembershipId: parsed.data.invitedByMembershipId }
           : {}),
       },
       include: {

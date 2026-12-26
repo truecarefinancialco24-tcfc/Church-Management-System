@@ -72,6 +72,7 @@ import {
 interface ChurchPortalClientProps {
   church: ChurchInfo;
   user: { id: string; fullName: string; email: string } | null;
+  refLeaderId?: string | null;
   isPlatformAdmin?: boolean;
   membership: {
     id: string;
@@ -103,6 +104,7 @@ interface ChurchPortalClientProps {
 export function ChurchPortalClient({
   church: initialChurch,
   user,
+  refLeaderId = null,
   isPlatformAdmin = false,
   membership: initialMembership,
   permissions,
@@ -145,6 +147,11 @@ export function ChurchPortalClient({
 
   const planTier = normalizePlanTier(church.planTier);
   const activePlan = getPlan(planTier);
+  const hasLiveSermons =
+    planTier === "ADVANCE" ||
+    planTier === "PRO" ||
+    church.customModules.sermonsHub;
+  const hasActiveLive = sermons.some((s) => s.isLive);
   const lifecycle = getSubscriptionLifecycle(church.planExpiresAt);
 
   function handlePlanUpdated(updated: {
@@ -220,7 +227,12 @@ export function ChurchPortalClient({
 
   async function handleJoinChurch() {
     if (!user) {
-      router.push(`/auth?next=/c/${church.slug}`);
+      const regUrl = `/auth?mode=register&church=${encodeURIComponent(
+        church.slug
+      )}${refLeaderId ? `&ref=${encodeURIComponent(refLeaderId)}` : ""}&next=${encodeURIComponent(
+        `/c/${church.slug}`
+      )}`;
+      router.push(regUrl);
       return;
     }
     setJoining(true);
@@ -228,7 +240,10 @@ export function ChurchPortalClient({
       const res = await fetch(`/api/churches/${church.slug}/join`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ memberStatus: "ACTIVE" }),
+        body: JSON.stringify({
+          memberStatus: "ACTIVE",
+          ...(refLeaderId ? { invitedByMembershipId: refLeaderId } : {}),
+        }),
       });
       const data = await res.json();
       if (res.ok && data.membership) {
@@ -255,8 +270,18 @@ export function ChurchPortalClient({
       icon: ClipboardCheck,
       badge: activePlan.features.attendance ? undefined : "ADV",
     },
-    { id: "events", label: "Events", icon: Calendar },
-    { id: "finances", label: "Finances", icon: HeartHandshake },
+    { id: "events", label: "Events & Goals", icon: Calendar },
+    {
+      id: "sermons",
+      label: "Live & Recordings",
+      icon: PlayCircle,
+      badge: hasActiveLive ? "LIVE" : hasLiveSermons ? undefined : "ADV",
+    },
+    {
+      id: "finances",
+      label: permissions.canManageFinance ? "Finances" : "Direct Giving",
+      icon: HeartHandshake,
+    },
     {
       id: "reports",
       label: "Reports",
@@ -272,16 +297,6 @@ export function ChurchPortalClient({
       badge: activePlan.features.devotionals ? undefined : "ADV",
     },
     { id: "qrid", label: "QR ID & Invite", icon: QrCode },
-    ...(church.customModules.sermonsHub
-      ? [
-          {
-            id: "sermons" as AppScreen,
-            label: "Sermons & Live",
-            icon: PlayCircle,
-            badge: "ADD-ON",
-          },
-        ]
-      : []),
     ...(church.customModules.pastoralBooking
       ? [
           {
@@ -546,9 +561,16 @@ export function ChurchPortalClient({
               <DashboardView
                 church={church}
                 userName={user?.fullName || "Guest"}
+                isSignedIn={Boolean(user)}
+                isMember={Boolean(membership)}
+                refLeaderId={refLeaderId}
+                canManageChurch={permissions.canManageChurch}
+                canManageFinance={permissions.canManageFinance}
+                hasLiveSermons={hasLiveSermons}
                 members={members}
                 groups={groups}
                 events={events}
+                sermons={sermons}
                 latestAttendanceCount={latestAttendanceCount}
                 onNavigate={setScreen}
               />
@@ -559,6 +581,8 @@ export function ChurchPortalClient({
                 churchSlug={church.slug}
                 members={members}
                 groups={groups}
+                currentMembershipId={membership?.id ?? null}
+                currentRole={membership?.role ?? null}
                 canManage={permissions.canAccessAdmin}
                 onMembersChange={setMembers}
               />
@@ -652,6 +676,7 @@ export function ChurchPortalClient({
                   screen={screen}
                   church={church}
                   platformSettings={platformSettings}
+                  hasLiveSermons={hasLiveSermons}
                   user={user}
                   membership={membership}
                   permissions={permissions}
@@ -681,15 +706,23 @@ export function ChurchPortalClient({
               />
             )}
 
-            {screen === "sermons" && church.customModules.sermonsHub && (
-              <SermonsView
-                churchSlug={church.slug}
-                sermons={sermons}
-                canManage={permissions.canPostAnnouncement}
-                onNavigate={setScreen}
-                onSermonsChange={setSermons}
-              />
-            )}
+            {screen === "sermons" &&
+              (hasLiveSermons ? (
+                <SermonsView
+                  churchSlug={church.slug}
+                  sermons={sermons}
+                  canManage={permissions.canPostAnnouncement}
+                  onNavigate={setScreen}
+                  onSermonsChange={setSermons}
+                />
+              ) : (
+                <UpgradeGateCard
+                  requiredTier="ADVANCE"
+                  featureTitle="Live Services & Sermon Recordings"
+                  description="Stream YouTube Live / Facebook Live services directly inside your church app and build a replay library for your congregation."
+                  onUpgradeClick={() => setScreen("billing")}
+                />
+              ))}
 
             {screen === "bookings" && church.customModules.pastoralBooking && (
               <BookingsView
@@ -720,6 +753,7 @@ export function ChurchPortalClient({
                 screen={screen}
                 church={church}
                 platformSettings={platformSettings}
+                hasLiveSermons={hasLiveSermons}
                 user={user}
                 membership={membership}
                 permissions={permissions}

@@ -39,6 +39,10 @@ interface ChurchAdminProps {
     slug: string;
     tagline: string | null;
     description: string | null;
+    vision?: string | null;
+    mission?: string | null;
+    churchGoal?: string | null;
+    coreValues?: string | null;
     logoUrl: string | null;
     primaryColor: string;
     accentColor: string;
@@ -176,6 +180,10 @@ export function ChurchAdminClient({
   const [logoUrl, setLogoUrl] = useState<string | null>(church.logoUrl);
   const [tagline, setTagline] = useState(church.tagline || "");
   const [description, setDescription] = useState(church.description || "");
+  const [vision, setVision] = useState(church.vision || "");
+  const [mission, setMission] = useState(church.mission || "");
+  const [churchGoal, setChurchGoal] = useState(church.churchGoal || "");
+  const [coreValues, setCoreValues] = useState(church.coreValues || "");
   const [primaryColor, setPrimaryColor] = useState(church.primaryColor);
   const [accentColor, setAccentColor] = useState(church.accentColor);
   const [city, setCity] = useState(church.city || "");
@@ -395,6 +403,10 @@ export function ChurchAdminClient({
           logoUrl,
           tagline: tagline || null,
           description: description || null,
+          vision: vision || null,
+          mission: mission || null,
+          churchGoal: churchGoal || null,
+          coreValues: coreValues || null,
           primaryColor,
           accentColor,
           city: city || null,
@@ -1017,10 +1029,58 @@ export function ChurchAdminClient({
                   About the Church
                 </label>
                 <textarea
-                  rows={3}
+                  rows={2}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3.5 py-2.5 text-sm text-white outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[#e5b454]">
+                  Church Vision
+                </label>
+                <textarea
+                  rows={3}
+                  value={vision}
+                  onChange={(e) => setVision(e.target.value)}
+                  placeholder="Write your church's Vision statement..."
+                  className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3.5 py-2.5 text-xs text-white outline-none focus:border-[#e5b454]"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-emerald-400">
+                  Church Mission
+                </label>
+                <textarea
+                  rows={3}
+                  value={mission}
+                  onChange={(e) => setMission(e.target.value)}
+                  placeholder="Write your church's Mission statement..."
+                  className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3.5 py-2.5 text-xs text-white outline-none focus:border-[#e5b454]"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-sky-400">
+                  Church Goal / Annual Theme
+                </label>
+                <textarea
+                  rows={3}
+                  value={churchGoal}
+                  onChange={(e) => setChurchGoal(e.target.value)}
+                  placeholder="e.g., Multiply Life Groups, win souls, build next-gen leaders..."
+                  className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3.5 py-2.5 text-xs text-white outline-none focus:border-[#e5b454]"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-purple-400">
+                  Core Values
+                </label>
+                <textarea
+                  rows={3}
+                  value={coreValues}
+                  onChange={(e) => setCoreValues(e.target.value)}
+                  placeholder="e.g., Faith • Love • Integrity • Excellence • Multiplication"
+                  className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3.5 py-2.5 text-xs text-white outline-none focus:border-[#e5b454]"
                 />
               </div>
               <div>

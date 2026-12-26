@@ -8,6 +8,16 @@ import {
   getChurchMembership,
 } from "@/lib/tenant";
 import { parseCustomModules } from "@/lib/custom-modules";
+import { normalizePlanTier } from "@/lib/plans";
+
+function hasLiveSermonsAccess(planTier: string, customModulesRaw?: string | null) {
+  const tier = normalizePlanTier(planTier);
+  return (
+    tier === "ADVANCE" ||
+    tier === "PRO" ||
+    parseCustomModules(customModulesRaw).sermonsHub
+  );
+}
 
 const sermonSchema = z.object({
   title: z.string().trim().min(3, "Sermon title is required").max(160),
@@ -15,7 +25,13 @@ const sermonSchema = z.object({
   series: z.string().trim().max(100).optional(),
   videoUrl: z.string().trim().max(400).optional(),
   notes: z.string().trim().max(4000).optional(),
+  isLive: z.boolean().optional(),
   preachedAt: z.string().trim().min(4).max(30),
+});
+
+const patchSermonSchema = z.object({
+  id: z.string().min(1),
+  isLive: z.boolean(),
 });
 
 export async function GET(
@@ -28,17 +44,16 @@ export async function GET(
     return NextResponse.json({ error: "Church not found." }, { status: 404 });
   }
 
-  const modules = parseCustomModules(church.customModules);
-  if (!modules.sermonsHub) {
+  if (!hasLiveSermonsAccess(church.planTier, church.customModules)) {
     return NextResponse.json(
-      { error: "Sermons & Livestream Hub add-on is not enabled for this church." },
+      { error: "Live & Recorded Services is available on Advance & Pro plans." },
       { status: 403 }
     );
   }
 
   const sermons = await prisma.churchSermon.findMany({
     where: { churchId: church.id },
-    orderBy: { preachedAt: "desc" },
+    orderBy: [{ isLive: "desc" }, { preachedAt: "desc" }],
   });
 
   return NextResponse.json({ sermons });
@@ -55,10 +70,9 @@ export async function POST(
       return NextResponse.json({ error: "Church not found." }, { status: 404 });
     }
 
-    const modules = parseCustomModules(church.customModules);
-    if (!modules.sermonsHub) {
+    if (!hasLiveSermonsAccess(church.planTier, church.customModules)) {
       return NextResponse.json(
-        { error: "Sermons & Livestream Hub add-on is not enabled for this church." },
+        { error: "Live & Recorded Services is available on Advance & Pro plans." },
         { status: 403 }
       );
     }
@@ -93,6 +107,7 @@ export async function POST(
         series: parsed.data.series || null,
         videoUrl: parsed.data.videoUrl || null,
         notes: parsed.data.notes || null,
+        isLive: Boolean(parsed.data.isLive),
         preachedAt: parsed.data.preachedAt,
       },
     });
@@ -102,6 +117,39 @@ export async function POST(
     console.error("Create sermon error:", error);
     return NextResponse.json({ error: "Failed to publish sermon." }, { status: 500 });
   }
+}
+
+export async function PATCH(
+  request: Request,
+  context: { params: Promise<{ slug: string }> }
+) {
+  const { slug } = await context.params;
+  const church = await getChurchBySlug(slug);
+  if (!church) {
+    return NextResponse.json({ error: "Church not found." }, { status: 404 });
+  }
+  const user = await getCurrentUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const membership = await getChurchMembership(church.id, user.id);
+  if (!canPostAnnouncement(membership?.role)) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+  const body = await request.json();
+  const parsed = patchSermonSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json({ error: "Invalid update" }, { status: 400 });
+  }
+  const existing = await prisma.churchSermon.findFirst({
+    where: { id: parsed.data.id, churchId: church.id },
+  });
+  if (!existing) {
+    return NextResponse.json({ error: "Sermon not found." }, { status: 404 });
+  }
+  const updated = await prisma.churchSermon.update({
+    where: { id: existing.id },
+    data: { isLive: parsed.data.isLive },
+  });
+  return NextResponse.json({ sermon: updated });
 }
 
 export async function DELETE(

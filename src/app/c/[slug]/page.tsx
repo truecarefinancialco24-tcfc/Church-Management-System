@@ -11,7 +11,7 @@ import {
   getChurchMembership,
 } from "@/lib/tenant";
 import { parseCustomModules } from "@/lib/custom-modules";
-import { getSubscriptionLifecycle } from "@/lib/plans";
+import { getSubscriptionLifecycle, normalizePlanTier } from "@/lib/plans";
 import { maybeSendChurchRenewalReminder } from "@/lib/subscription-alerts";
 import { ChurchPortalClient } from "@/components/ChurchPortalClient";
 
@@ -19,10 +19,14 @@ export const dynamic = "force-dynamic";
 
 export default async function ChurchPortalPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ slug: string }>;
+  searchParams: Promise<{ ref?: string }>;
 }) {
   const { slug } = await params;
+  const resolvedSearch = await searchParams;
+  const refLeaderId = resolvedSearch?.ref?.trim() || null;
   const church = await getChurchBySlug(slug);
   if (!church) notFound();
 
@@ -32,6 +36,9 @@ export default async function ChurchPortalPage({
   const isFinance = canManageFinance(membership?.role);
   const isAdminLeader = canAccessAdmin(membership?.role);
   const customModules = parseCustomModules(church.customModules);
+  const tier = normalizePlanTier(church.planTier);
+  const hasLiveSermons =
+    tier === "ADVANCE" || tier === "PRO" || customModules.sermonsHub;
   const lifecycle = getSubscriptionLifecycle(church.planExpiresAt);
 
   // Automatically dispatch stage-deduplicated Gmail renewal reminder when nearing/past expiry
@@ -175,10 +182,10 @@ export default async function ChurchPortalPage({
       update: {},
       create: { id: "default" },
     }),
-    customModules.sermonsHub
+    hasLiveSermons
       ? prisma.churchSermon.findMany({
           where: { churchId: church.id },
-          orderBy: { preachedAt: "desc" },
+          orderBy: [{ isLive: "desc" }, { preachedAt: "desc" }],
         })
       : Promise.resolve([]),
     customModules.pastoralBooking && user
@@ -207,6 +214,10 @@ export default async function ChurchPortalPage({
         slug: church.slug,
         tagline: church.tagline,
         description: church.description,
+        vision: church.vision,
+        mission: church.mission,
+        churchGoal: church.churchGoal,
+        coreValues: church.coreValues,
         logoUrl: church.logoUrl,
         primaryColor: church.primaryColor,
         accentColor: church.accentColor,
@@ -226,6 +237,7 @@ export default async function ChurchPortalPage({
       user={
         user ? { id: user.id, fullName: user.fullName, email: user.email } : null
       }
+      refLeaderId={refLeaderId}
       isPlatformAdmin={Boolean(user?.isPlatformAdmin)}
       membership={
         membership
@@ -254,6 +266,7 @@ export default async function ChurchPortalPage({
         phone: m.user.phone,
         avatarUrl: m.user.avatarUrl,
         role: m.role,
+        ministryTitle: m.ministryTitle,
         memberStatus: m.memberStatus,
         ageGroup: m.ageGroup,
         familyName: m.familyName,
@@ -261,6 +274,7 @@ export default async function ChurchPortalPage({
         address: m.address,
         ministryTeam: m.ministryTeam,
         discipleshipStage: m.discipleshipStage,
+        invitedByMembershipId: m.invitedByMembershipId,
         qrToken: m.qrToken,
         joinedAt: m.joinedAt.toISOString(),
         lifeGroups: m.lifeGroupLinks.map((l) => l.lifeGroup),
@@ -293,6 +307,9 @@ export default async function ChurchPortalPage({
         description: e.description,
         location: e.location,
         category: e.category,
+        eventKind: e.eventKind,
+        goalTarget: e.goalTarget,
+        progressPercent: e.progressPercent,
         posterUrl: e.posterUrl,
         startAt: e.startAt.toISOString(),
         registeredCount: e.registrations.length,
@@ -408,6 +425,7 @@ export default async function ChurchPortalPage({
         series: s.series,
         videoUrl: s.videoUrl,
         notes: s.notes,
+        isLive: s.isLive,
         preachedAt: s.preachedAt,
         createdAt: s.createdAt.toISOString(),
       }))}

@@ -47,9 +47,13 @@ model Church {
   id              String   @id @default(cuid())
   name            String
   slug            String   @unique
-  tagline         String?
-  description     String?
-  logoUrl         String?
+  tagline            String?
+  description        String?
+  vision             String?
+  mission            String?
+  churchGoal         String?
+  coreValues         String?
+  logoUrl            String?
   bannerUrl       String?
   primaryColor    String   @default("#e5b454")
   accentColor     String   @default("#10b981")
@@ -99,19 +103,23 @@ model ChurchMembership {
   churchId          String
   userId            String
   // Roles: OWNER | ADMIN | TREASURER | LEADER | MEMBER
-  role              String   @default("MEMBER")
-  // Status: ACTIVE | NEW_BELIEVER | LEADER | IN_DISCIPLESHIP | FIRST_TIMER | INACTIVE
-  memberStatus      String   @default("ACTIVE")
-  // AgeGroup: ADULT | YOUTH | KIDS
-  ageGroup          String   @default("ADULT")
-  familyName        String?
-  birthday          String?
-  address           String?
-  ministryTeam      String?
+  role                  String   @default("MEMBER")
+  // Ministry Position: Senior Pastor, Assistant Pastor, Pastor, Teacher, Prophet, Missionary, Evangelist, Leader, Worker, Volunteer, Finance Team, etc.
+  ministryTitle         String?
+  // Status: ACTIVE | NEW_BELIEVER | LEADER | IN_DISCIPLESHIP | WORKER | VOLUNTEER | FIRST_TIMER | INACTIVE
+  memberStatus          String   @default("ACTIVE")
+  // AgeGroup: ADULT | YOUNG_PRO | YOUTH | KIDS
+  ageGroup              String   @default("ADULT")
+  familyName            String?
+  birthday              String?
+  address               String?
+  ministryTeam          String?
   // 1: Discover Life | 2: Life Group Journey | 3: Encounter | 4: Growth Journey | 5: Leadership
-  discipleshipStage Int      @default(1)
-  qrToken           String   @unique
-  joinedAt          DateTime @default(now())
+  discipleshipStage     Int      @default(1)
+  // Inviter / Discipler membership ID for leader downline tree
+  invitedByMembershipId String?
+  qrToken               String   @unique
+  joinedAt              DateTime @default(now())
 
   church             Church              @relation(fields: [churchId], references: [id], onDelete: Cascade)
   user               User                @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -123,6 +131,7 @@ model ChurchMembership {
   @@unique([churchId, userId])
   @@index([churchId])
   @@index([userId])
+  @@index([churchId, invitedByMembershipId])
 }
 
 model LifeGroup {
@@ -305,16 +314,20 @@ model Expense {
 }
 
 model ChurchEvent {
-  id          String   @id @default(cuid())
-  churchId    String
-  title       String
-  description String?
-  location    String?
-  category    String   @default("WORSHIP")
-  posterUrl   String?
-  startAt     DateTime
-  endAt       DateTime?
-  createdAt   DateTime @default(now())
+  id              String    @id @default(cuid())
+  churchId        String
+  title           String
+  description     String?
+  location        String?
+  category        String    @default("WORSHIP")
+  // EVENT | GOAL_PLAN
+  eventKind       String    @default("EVENT")
+  goalTarget      String?
+  progressPercent Int       @default(0)
+  posterUrl       String?
+  startAt         DateTime
+  endAt           DateTime?
+  createdAt       DateTime  @default(now())
 
   church        Church              @relation(fields: [churchId], references: [id], onDelete: Cascade)
   registrations EventRegistration[]
@@ -428,6 +441,7 @@ model ChurchSermon {
   series     String?
   videoUrl   String?
   notes      String?
+  isLive     Boolean  @default(false)
   preachedAt String
   createdAt  DateTime @default(now())
 

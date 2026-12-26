@@ -25,6 +25,10 @@ export interface ChurchInfo {
   slug: string;
   tagline: string | null;
   description: string | null;
+  vision: string | null;
+  mission: string | null;
+  churchGoal: string | null;
+  coreValues: string | null;
   logoUrl: string | null;
   primaryColor: string;
   accentColor: string;
@@ -81,6 +85,7 @@ export interface MemberItem {
   phone: string | null;
   avatarUrl: string | null;
   role: string;
+  ministryTitle: string | null;
   memberStatus: string;
   ageGroup: string;
   familyName: string | null;
@@ -88,6 +93,7 @@ export interface MemberItem {
   address: string | null;
   ministryTeam: string | null;
   discipleshipStage: number;
+  invitedByMembershipId: string | null;
   qrToken: string;
   joinedAt: string;
   lifeGroups: Array<{ id: string; name: string; color: string; category: string }>;
@@ -119,6 +125,9 @@ export interface EventItem {
   description: string | null;
   location: string | null;
   category: string;
+  eventKind: string;
+  goalTarget: string | null;
+  progressPercent: number;
   posterUrl: string | null;
   startAt: string;
   registeredCount: number;
@@ -208,6 +217,7 @@ export interface ChurchSermonItem {
   series: string | null;
   videoUrl: string | null;
   notes: string | null;
+  isLive: boolean;
   preachedAt: string;
   createdAt: string;
 }

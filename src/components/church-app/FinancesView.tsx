@@ -269,7 +269,16 @@ export function FinancesView({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-xl font-extrabold text-white">Finances</h2>
+        <div>
+          <h2 className="text-xl font-extrabold text-white">
+            {canManageFinance ? "Finances" : "Direct Giving"}
+          </h2>
+          {!canManageFinance && (
+            <p className="text-[11px] text-slate-400">
+              Church treasury totals &amp; expenses are private to the Senior Pastor &amp; Finance Team.
+            </p>
+          )}
+        </div>
         <div className="flex items-center gap-2 no-print">
           {canManageFinance && (
             <>

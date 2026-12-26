@@ -12,6 +12,10 @@ import {
   UsersRound,
   X,
 } from "lucide-react";
+import {
+  LIFE_GROUP_CATEGORIES,
+  LIFE_GROUP_CATEGORY_LABELS,
+} from "@/lib/format";
 import { LifeGroupItem } from "./types";
 
 interface LifeGroupsViewProps {
@@ -39,26 +43,28 @@ export function LifeGroupsView({
   onGroupsChange,
 }: LifeGroupsViewProps) {
   const [search, setSearch] = useState("");
+  const [catFilter, setCatFilter] = useState<string>("ALL");
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [togglingId, setTogglingId] = useState<string | null>(null);
 
   const [showCreate, setShowCreate] = useState(false);
   const [name, setName] = useState("");
-  const [category, setCategory] = useState<"LIFE_GROUP" | "YOUTH" | "KIDS" | "MINISTRY">(
-    "LIFE_GROUP"
-  );
+  const [category, setCategory] = useState<string>("LIFE_GROUP");
   const [leaderName, setLeaderName] = useState("");
   const [schedule, setSchedule] = useState("");
+  const [description, setDescription] = useState("");
   const [color, setColor] = useState("#e5b454");
   const [saving, setSaving] = useState(false);
 
   const filtered = groups.filter((g) => {
+    if (catFilter !== "ALL" && g.category !== catFilter) return false;
     const q = search.toLowerCase().trim();
     if (!q) return true;
+    const catLabel = (LIFE_GROUP_CATEGORY_LABELS[g.category] || g.category).toLowerCase();
     return (
       g.name.toLowerCase().includes(q) ||
       (g.leaderName && g.leaderName.toLowerCase().includes(q)) ||
-      g.category.toLowerCase().includes(q)
+      catLabel.includes(q)
     );
   });
 
@@ -75,6 +81,7 @@ export function LifeGroupsView({
           color,
           leaderName: leaderName || undefined,
           schedule: schedule || undefined,
+          description: description || undefined,
         }),
       });
       const data = await res.json();
@@ -96,6 +103,7 @@ export function LifeGroupsView({
         setName("");
         setLeaderName("");
         setSchedule("");
+        setDescription("");
         setShowCreate(false);
       }
     } finally {
@@ -135,12 +143,19 @@ export function LifeGroupsView({
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h2 className="text-xl font-extrabold text-white">Life Groups</h2>
+        <div>
+          <h2 className="text-xl font-extrabold text-white">
+            Life Groups &amp; Ministries
+          </h2>
+          <p className="text-[11px] text-slate-400">
+            Cell groups, Youth, Kids, Women, Men, Worship, Media &amp; Prayer teams
+          </p>
+        </div>
         {canManage && (
           <button
             onClick={() => setShowCreate(true)}
             className="flex h-9 w-9 items-center justify-center rounded-full bg-[#e5b454] text-[#090b10] shadow-md transition hover:brightness-110"
-            title="Create Life Group"
+            title="Create Group / Ministry"
           >
             <Plus className="h-5 w-5" />
           </button>
@@ -153,12 +168,43 @@ export function LifeGroupsView({
           type="text"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search life groups or leaders..."
+          placeholder="Search groups, ministries, or leaders..."
           className="w-full rounded-2xl border border-white/10 bg-[#141821] py-2.5 pl-10 pr-4 text-sm text-white placeholder:text-slate-500 outline-none focus:border-[#e5b454]"
         />
       </div>
 
-      {/* Color-Coded Group Cards (Mockup Screen 5) */}
+      {/* Category Filter Scroll Row */}
+      <div className="flex gap-1.5 overflow-x-auto pb-1">
+        <button
+          onClick={() => setCatFilter("ALL")}
+          className={`shrink-0 rounded-full px-3 py-1.5 text-[11px] font-bold transition ${
+            catFilter === "ALL"
+              ? "bg-[#e5b454] text-[#090b10]"
+              : "border border-white/10 bg-[#141821] text-slate-300"
+          }`}
+        >
+          All ({groups.length})
+        </button>
+        {LIFE_GROUP_CATEGORIES.map((cat) => {
+          const count = groups.filter((g) => g.category === cat.value).length;
+          if (count === 0 && catFilter !== cat.value) return null;
+          return (
+            <button
+              key={cat.value}
+              onClick={() => setCatFilter(cat.value)}
+              className={`shrink-0 rounded-full px-3 py-1.5 text-[11px] font-bold transition ${
+                catFilter === cat.value
+                  ? "bg-[#e5b454] text-[#090b10]"
+                  : "border border-white/10 bg-[#141821] text-slate-300"
+              }`}
+            >
+              {cat.label} ({count})
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Color-Coded Group Cards */}
       <div className="space-y-3">
         {filtered.map((g) => {
           const isExpanded = expandedId === g.id;
@@ -183,7 +229,12 @@ export function LifeGroupsView({
                     <UsersRound className="h-6 w-6" />
                   </div>
                   <div className="min-w-0">
-                    <h3 className="truncate text-sm font-bold text-white">{g.name}</h3>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <h3 className="truncate text-sm font-bold text-white">{g.name}</h3>
+                      <span className="rounded-full bg-white/10 px-2 py-0.5 text-[9px] font-bold text-[#e5b454]">
+                        {LIFE_GROUP_CATEGORY_LABELS[g.category] || g.category}
+                      </span>
+                    </div>
                     <p className="text-xs text-slate-300">
                       {g.memberIds.length} Member{g.memberIds.length === 1 ? "" : "s"}
                     </p>
@@ -254,12 +305,14 @@ export function LifeGroupsView({
         })}
       </div>
 
-      {/* Create Life Group Modal */}
+      {/* Create Life Group / Ministry Modal */}
       {showCreate && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
           <div className="w-full max-w-md rounded-3xl border border-white/10 bg-[#121620] p-6">
             <div className="mb-4 flex items-center justify-between">
-              <h3 className="text-base font-bold text-white">Create Life Group</h3>
+              <h3 className="text-base font-bold text-white">
+                Create Life Group or Ministry
+              </h3>
               <button
                 onClick={() => setShowCreate(false)}
                 className="rounded-lg p-1 text-slate-400 hover:bg-white/10"
@@ -273,23 +326,25 @@ export function LifeGroupsView({
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Group Name (e.g., Life Group 5)"
+                placeholder="Group / Ministry Name (e.g., Worship Team, Women's Ministry)"
                 className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#e5b454]"
               />
-              <select
-                value={category}
-                onChange={(e) =>
-                  setCategory(
-                    e.target.value as "LIFE_GROUP" | "YOUTH" | "KIDS" | "MINISTRY"
-                  )
-                }
-                className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3 py-2.5 text-xs text-white"
-              >
-                <option value="LIFE_GROUP">Life Group / Cell Group</option>
-                <option value="YOUTH">Youth Group</option>
-                <option value="KIDS">Kids Ministry</option>
-                <option value="MINISTRY">Volunteer / Ministry Team</option>
-              </select>
+              <div>
+                <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
+                  Ministry Category
+                </label>
+                <select
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value)}
+                  className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3.5 py-2.5 text-xs text-white"
+                >
+                  {LIFE_GROUP_CATEGORIES.map((c) => (
+                    <option key={c.value} value={c.value}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <input
                 type="text"
                 value={leaderName}
@@ -301,8 +356,15 @@ export function LifeGroupsView({
                 type="text"
                 value={schedule}
                 onChange={(e) => setSchedule(e.target.value)}
-                placeholder="Schedule (e.g., Thursdays 7:00 PM)"
+                placeholder="Schedule (e.g., Wednesdays 7:00 PM)"
                 className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#e5b454]"
+              />
+              <textarea
+                rows={2}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Short description / purpose (optional)"
+                className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3.5 py-2 text-xs text-white outline-none focus:border-[#e5b454]"
               />
               <div className="flex items-center gap-2 pt-1">
                 <span className="text-xs text-slate-400">Badge Color:</span>
@@ -312,7 +374,9 @@ export function LifeGroupsView({
                     type="button"
                     onClick={() => setColor(c)}
                     className={`h-6 w-6 rounded-full transition ${
-                      color === c ? "ring-2 ring-white ring-offset-2 ring-offset-[#121620]" : ""
+                      color === c
+                        ? "ring-2 ring-white ring-offset-2 ring-offset-[#121620]"
+                        : ""
                     }`}
                     style={{ backgroundColor: c }}
                   />
