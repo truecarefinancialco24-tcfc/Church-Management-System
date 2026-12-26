@@ -36,6 +36,7 @@ export const ROLE_LABELS: Record<string, string> = {
 };
 
 export const STATUS_LABELS: Record<string, string> = {
+  PENDING_APPROVAL: "Pending Pastor Approval",
   ACTIVE: "Active",
   NEW_BELIEVER: "New Believer",
   LEADER: "Leader",

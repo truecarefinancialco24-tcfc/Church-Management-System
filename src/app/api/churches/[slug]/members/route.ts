@@ -55,6 +55,7 @@ const updateMemberSchema = z.object({
   ministryTitle: z.string().trim().max(80).nullable().optional(),
   memberStatus: z
     .enum([
+      "PENDING_APPROVAL",
       "ACTIVE",
       "NEW_BELIEVER",
       "LEADER",
@@ -74,6 +75,7 @@ const updateMemberSchema = z.object({
   invitedByMembershipId: z.string().trim().max(80).nullable().optional(),
   lifeGroupId: z.string().trim().max(80).nullable().optional(),
   avatarUrl: z.string().trim().max(260000).nullable().optional(),
+  coverUrl: z.string().trim().max(380000).nullable().optional(),
 });
 
 export async function GET(
@@ -249,7 +251,14 @@ export async function POST(
       },
       include: {
         user: {
-          select: { id: true, fullName: true, email: true, phone: true, avatarUrl: true },
+          select: {
+            id: true,
+            fullName: true,
+            email: true,
+            phone: true,
+            avatarUrl: true,
+            coverUrl: true,
+          },
         },
         lifeGroupLinks: {
           include: {
@@ -348,6 +357,7 @@ export async function PATCH(
 
     if (
       parsed.data.avatarUrl !== undefined ||
+      parsed.data.coverUrl !== undefined ||
       parsed.data.fullName !== undefined ||
       parsed.data.phone !== undefined
     ) {
@@ -356,6 +366,9 @@ export async function PATCH(
         data: {
           ...(parsed.data.avatarUrl !== undefined
             ? { avatarUrl: parsed.data.avatarUrl }
+            : {}),
+          ...(parsed.data.coverUrl !== undefined
+            ? { coverUrl: parsed.data.coverUrl }
             : {}),
           ...(parsed.data.fullName !== undefined
             ? { fullName: parsed.data.fullName }
@@ -427,7 +440,14 @@ export async function PATCH(
       },
       include: {
         user: {
-          select: { id: true, fullName: true, email: true, phone: true, avatarUrl: true },
+          select: {
+            id: true,
+            fullName: true,
+            email: true,
+            phone: true,
+            avatarUrl: true,
+            coverUrl: true,
+          },
         },
         lifeGroupLinks: {
           include: {
@@ -464,5 +484,71 @@ export async function PATCH(
   } catch (error) {
     console.error("Update member error:", error);
     return NextResponse.json({ error: "Failed to update member." }, { status: 500 });
+  }
+}
+
+export async function DELETE(
+  request: Request,
+  context: { params: Promise<{ slug: string }> }
+) {
+  try {
+    const { slug } = await context.params;
+    const church = await getChurchBySlug(slug);
+    if (!church) {
+      return NextResponse.json({ error: "Church not found." }, { status: 404 });
+    }
+
+    const user = await getCurrentUser();
+    if (!user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const actorMembership = await getChurchMembership(church.id, user.id);
+    if (!canManageRoles(actorMembership?.role)) {
+      return NextResponse.json(
+        { error: "Only the Senior Pastor or Church Admin can decline/remove member requests." },
+        { status: 403 }
+      );
+    }
+
+    const { searchParams } = new URL(request.url);
+    const membershipId = searchParams.get("membershipId");
+    if (!membershipId) {
+      return NextResponse.json({ error: "Missing membershipId" }, { status: 400 });
+    }
+
+    const target = await prisma.churchMembership.findFirst({
+      where: { id: membershipId, churchId: church.id },
+      include: { user: { select: { fullName: true } } },
+    });
+
+    if (!target) {
+      return NextResponse.json({ error: "Member not found." }, { status: 404 });
+    }
+    if (target.role === "OWNER") {
+      return NextResponse.json(
+        { error: "Cannot remove the Senior Pastor / Church Owner." },
+        { status: 400 }
+      );
+    }
+
+    await prisma.churchMembership.delete({ where: { id: target.id } });
+
+    await logAudit({
+      churchId: church.id,
+      actorId: user.id,
+      action: "MEMBER_REMOVED",
+      entityType: "ChurchMembership",
+      entityId: target.id,
+      details: `Declined/removed ${target.user.fullName} from church`,
+    });
+
+    return NextResponse.json({ ok: true });
+  } catch (error) {
+    console.error("Delete member error:", error);
+    return NextResponse.json(
+      { error: "Failed to remove member." },
+      { status: 500 }
+    );
   }
 }

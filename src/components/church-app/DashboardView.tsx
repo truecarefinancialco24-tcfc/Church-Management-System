@@ -1,26 +1,32 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import {
   AlertCircle,
   BarChart3,
   Cake,
   Calendar,
+  Camera,
   ClipboardCheck,
   Compass,
   Heart,
   HeartHandshake,
+  Loader2,
   Phone,
   PlayCircle,
   Radio,
   Sparkles,
   Target,
   TrendingUp,
+  UserCheck,
   UserPlus,
   Users,
   UsersRound,
 } from "lucide-react";
 import { STATUS_LABELS } from "@/lib/format";
+import { compressImageFile } from "@/lib/image-compress";
+import { ChurchEmblem } from "../ChurchEmblem";
 import {
   AppScreen,
   AttendanceItem,
@@ -48,6 +54,8 @@ interface DashboardViewProps {
   sermons: ChurchSermonItem[];
   latestAttendanceCount: number;
   onNavigate: (screen: AppScreen) => void;
+  onOpenPendingApprovals?: () => void;
+  onBannerUpdated?: (bannerUrl: string | null) => void;
 }
 
 function getDaysUntilBirthday(birthdayStr: string | null): {
@@ -120,10 +128,46 @@ export function DashboardView({
   sermons,
   latestAttendanceCount,
   onNavigate,
+  onOpenPendingApprovals,
+  onBannerUpdated,
 }: DashboardViewProps) {
-  const newBelieversCount = members.filter(
+  const [uploadingCover, setUploadingCover] = useState(false);
+
+  const pendingApprovals = members.filter(
+    (m) => m.memberStatus === "PENDING_APPROVAL"
+  );
+  const approvedMembers = members.filter(
+    (m) => m.memberStatus !== "PENDING_APPROVAL"
+  );
+
+  const newBelieversCount = approvedMembers.filter(
     (m) => m.memberStatus === "NEW_BELIEVER" || m.memberStatus === "FIRST_TIMER"
   ).length;
+
+  async function handleChurchCoverUpload(
+    e: React.ChangeEvent<HTMLInputElement>
+  ) {
+    const file = e.target.files?.[0];
+    if (!file || !canManageChurch) return;
+    setUploadingCover(true);
+    try {
+      const compressed = await compressImageFile(file, {
+        maxWidth: 1100,
+        maxHeight: 460,
+        quality: 0.78,
+      });
+      const res = await fetch(`/api/churches/${church.slug}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ bannerUrl: compressed }),
+      });
+      if (res.ok) {
+        onBannerUpdated?.(compressed);
+      }
+    } finally {
+      setUploadingCover(false);
+    }
+  }
 
   const memberById = new Map(members.map((m) => [m.id, m]));
 
@@ -282,24 +326,112 @@ export function DashboardView({
         </button>
       )}
 
-      {/* Warm Gold Hero Welcome Banner */}
-      <div className="relative overflow-hidden rounded-3xl border border-white/10 bg-gradient-to-br from-[#2b2113] via-[#1b1610] to-[#11151f] p-5">
-        <div
-          className="pointer-events-none absolute -right-10 -top-10 h-36 w-36 rounded-full opacity-25 blur-2xl"
-          style={{ backgroundColor: church.primaryColor }}
-        />
-        <p className="text-[11px] font-bold uppercase tracking-widest text-slate-400">
-          {church.city || "Church Dashboard"}
-          {church.serviceSchedule ? ` • ${church.serviceSchedule}` : ""}
-        </p>
-        <h2 className="mt-1 text-2xl font-extrabold tracking-tight text-white">
-          Welcome, {firstName}!
-        </h2>
-        {church.tagline && (
-          <p className="mt-0.5 text-xs italic" style={{ color: church.primaryColor }}>
-            {church.tagline}
-          </p>
-        )}
+      {/* PASTOR PENDING APPROVAL ALERT BANNER */}
+      {canManageChurch && pendingApprovals.length > 0 && (
+        <button
+          onClick={() =>
+            onOpenPendingApprovals
+              ? onOpenPendingApprovals()
+              : onNavigate("members")
+          }
+          className="flex w-full items-center justify-between gap-3 rounded-2xl border border-[#e5b454]/60 bg-gradient-to-r from-[#2e230d] via-[#1f190e] to-[#141821] p-4 text-left shadow-lg transition hover:brightness-110"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#e5b454] text-[#090b10] shadow-md">
+              <UserCheck className="h-5 w-5" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#e5b454]">
+                Pastor Approval Needed
+              </p>
+              <p className="truncate text-sm font-extrabold text-white">
+                {pendingApprovals.length} new member
+                {pendingApprovals.length === 1 ? "" : "s"} waiting for your approval &amp; role designation
+              </p>
+            </div>
+          </div>
+          <span className="shrink-0 rounded-xl bg-[#e5b454] px-3 py-1.5 text-[11px] font-extrabold text-[#090b10]">
+            Review →
+          </span>
+        </button>
+      )}
+
+      {/* FACEBOOK-STYLE CHURCH COVER PHOTO + OVERLAPPING LOGO HERO */}
+      <div className="overflow-hidden rounded-3xl border border-white/10 bg-[#141821] shadow-xl">
+        {/* Wide Cover Photo */}
+        <div className="relative h-36 w-full bg-gradient-to-br from-[#2b2113] via-[#1b1610] to-[#11151f] sm:h-44">
+          {church.bannerUrl ? (
+            <img
+              src={church.bannerUrl}
+              alt={`${church.name} cover`}
+              className="h-full w-full object-cover"
+            />
+          ) : (
+            <div
+              className="pointer-events-none absolute -right-10 -top-10 h-44 w-44 rounded-full opacity-30 blur-3xl"
+              style={{ backgroundColor: church.primaryColor }}
+            />
+          )}
+          <div className="absolute inset-0 bg-gradient-to-t from-[#141821] via-[#141821]/25 to-transparent" />
+          {canManageChurch && (
+            <label className="absolute right-3 top-3 inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/15 bg-black/60 px-3 py-1.5 text-[11px] font-bold text-white backdrop-blur-md hover:border-[#e5b454]">
+              {uploadingCover ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#e5b454]" />
+              ) : (
+                <Camera className="h-3.5 w-3.5 text-[#e5b454]" />
+              )}
+              {church.bannerUrl ? "Change Cover" : "Add Cover Photo"}
+              <input
+                type="file"
+                accept="image/*"
+                onChange={handleChurchCoverUpload}
+                className="hidden"
+              />
+            </label>
+          )}
+        </div>
+
+        {/* Overlapping Church Logo + Welcome Header */}
+        <div className="relative px-5 pb-5 pt-2">
+          <div className="flex items-end gap-3.5">
+            <div className="-mt-12 shrink-0 rounded-full border-4 border-[#141821] bg-[#141821] shadow-xl">
+              <ChurchEmblem
+                color={church.primaryColor}
+                logoUrl={church.logoUrl}
+                alt={church.name}
+                size={68}
+              />
+            </div>
+            <div className="min-w-0 flex-1 pb-0.5">
+              <p className="truncate text-[10px] font-bold uppercase tracking-widest text-slate-400">
+                {church.city || "Church Home"}
+                {church.serviceSchedule ? ` • ${church.serviceSchedule}` : ""}
+              </p>
+              <h2 className="truncate text-xl font-extrabold tracking-tight text-white sm:text-2xl">
+                {church.name}
+              </h2>
+            </div>
+          </div>
+
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-3">
+            <div>
+              <p className="text-xs font-bold text-white">
+                Welcome back, <span className="text-[#e5b454]">{firstName}</span>!
+              </p>
+              {church.tagline && (
+                <p className="mt-0.5 text-[11px] italic text-slate-400">
+                  {church.tagline}
+                </p>
+              )}
+            </div>
+            <button
+              onClick={() => onNavigate("qrid")}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#e5b454]/35 bg-[#e5b454]/10 px-3 py-1.5 text-[11px] font-extrabold text-[#e5b454] hover:bg-[#e5b454]/20"
+            >
+              Invite QR →
+            </button>
+          </div>
+        </div>
       </div>
 
       {/* 4 Vibrant KPI Stat Cards (2x2 Grid) */}
@@ -312,7 +444,9 @@ export function DashboardView({
             <span className="text-xs font-semibold text-amber-100">Members</span>
             <Users className="h-5 w-5 text-amber-200" />
           </div>
-          <p className="mt-3 text-3xl font-extrabold tracking-tight">{members.length}</p>
+          <p className="mt-3 text-3xl font-extrabold tracking-tight">
+            {approvedMembers.length}
+          </p>
         </button>
 
         <button

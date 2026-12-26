@@ -12,6 +12,7 @@ import {
   Building2,
   CalendarCheck,
   CalendarDays,
+  Camera,
   Check,
   ChevronRight,
   ClipboardCheck,
@@ -32,6 +33,7 @@ import {
   Settings,
 } from "lucide-react";
 import { formatDate, ROLE_LABELS } from "@/lib/format";
+import { compressImageFile } from "@/lib/image-compress";
 import { ChurchEmblem } from "../ChurchEmblem";
 import { ChangePasswordCard } from "../ChangePasswordCard";
 import { QrCodeCanvas } from "../QrCodeCanvas";
@@ -49,7 +51,13 @@ interface MoreViewProps {
   screen: AppScreen;
   church: ChurchInfo;
   platformSettings?: PlatformPaymentSettings;
-  user: { id: string; fullName: string; email: string } | null;
+  user: {
+    id: string;
+    fullName: string;
+    email: string;
+    avatarUrl?: string | null;
+    coverUrl?: string | null;
+  } | null;
   membership: { id?: string; role: string; qrToken: string; familyName: string | null } | null;
   permissions: Permissions;
   hasLiveSermons?: boolean;
@@ -57,6 +65,10 @@ interface MoreViewProps {
   prayers: PrayerItem[];
   devotionals: DevotionalItem[];
   onNavigate: (screen: AppScreen) => void;
+  onUserMediaChange?: (media: {
+    avatarUrl?: string | null;
+    coverUrl?: string | null;
+  }) => void;
   onAnnouncementsChange: (next: AnnouncementItem[]) => void;
   onPrayersChange: (next: PrayerItem[]) => void;
   onDevotionalsChange: (next: DevotionalItem[]) => void;
@@ -74,6 +86,7 @@ export function MoreView({
   prayers,
   devotionals,
   onNavigate,
+  onUserMediaChange,
   onAnnouncementsChange,
   onPrayersChange,
   onDevotionalsChange,
@@ -81,6 +94,37 @@ export function MoreView({
   const router = useRouter();
   const [inviteUrl, setInviteUrl] = useState(`https://churchone.app/c/${church.slug}`);
   const [copied, setCopied] = useState(false);
+  const [uploadingMedia, setUploadingMedia] = useState<"avatar" | "cover" | null>(
+    null
+  );
+
+  async function handleOwnMediaUpload(
+    kind: "avatar" | "cover",
+    e: React.ChangeEvent<HTMLInputElement>
+  ) {
+    const file = e.target.files?.[0];
+    if (!file || !user) return;
+    setUploadingMedia(kind);
+    try {
+      const compressed = await compressImageFile(file, {
+        maxWidth: kind === "cover" ? 1100 : 320,
+        maxHeight: kind === "cover" ? 460 : 320,
+        quality: kind === "cover" ? 0.78 : 0.82,
+      });
+      const payload =
+        kind === "cover" ? { coverUrl: compressed } : { avatarUrl: compressed };
+      const res = await fetch("/api/auth/media", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (res.ok) {
+        onUserMediaChange?.(payload);
+      }
+    } finally {
+      setUploadingMedia(null);
+    }
+  }
 
   // Announcement form
   const [showPostAnn, setShowPostAnn] = useState(false);
@@ -551,93 +595,58 @@ export function MoreView({
   }
 
   // =========================================================================
-  // SUB-SCREEN: DIGITAL MEMBER QR ID & CHURCH / LEADER INVITE POSTER
+  // SUB-SCREEN: SINGLE OFFICIAL CHURCH INVITE QR CODE
   // =========================================================================
   if (screen === "qrid") {
-    const leaderInviteUrl = membership?.id
-      ? `${inviteUrl}?ref=${membership.id}`
-      : inviteUrl;
-
     return (
       <div className="space-y-4">
         <button
           onClick={() => onNavigate("more")}
           className="inline-flex items-center gap-1.5 text-sm font-bold text-white"
         >
-          <ArrowLeft className="h-4 w-4 text-[#e5b454]" /> My QR ID &amp; Church Invite
+          <ArrowLeft className="h-4 w-4 text-[#e5b454]" /> Church Invite QR Code
         </button>
 
-        {membership && user && (
-          <div className="rounded-3xl border border-white/10 bg-[#141821] p-5 text-center">
-            <p className="text-xs font-bold uppercase tracking-widest text-[#e5b454]">
-              Digital Member QR Pass
-            </p>
-            <h3 className="mt-1 text-lg font-extrabold text-white">{user.fullName}</h3>
-            <p className="mb-4 text-xs text-slate-400">
-              {church.name} • {ROLE_LABELS[membership.role] || membership.role}
-            </p>
-            <QrCodeCanvas
-              value={`CHURCHONE-MEMBER:${church.slug}:${membership.qrToken}`}
-              size={170}
-              label={`Token: ${membership.qrToken}`}
-              downloadFileName={`${church.slug}-member-qr`}
+        <div className="rounded-3xl border border-[#e5b454]/35 bg-gradient-to-b from-[#1a160f] to-[#141821] p-6 text-center space-y-4">
+          <div className="flex flex-col items-center">
+            <ChurchEmblem
+              color={church.primaryColor}
+              logoUrl={church.logoUrl}
+              alt={church.name}
+              size={48}
             />
+            <p className="mt-2 text-xs font-extrabold uppercase tracking-[0.2em] text-[#e5b454]">
+              Official Church Invite QR Code
+            </p>
+            <h3 className="mt-1 text-xl font-extrabold text-white">
+              {church.name}
+            </h3>
+            <p className="mt-1 max-w-sm text-xs text-slate-300">
+              Share this <strong>ONE QR code</strong> to invite all members &amp; guests. When they scan it, they can create their account for{" "}
+              <strong>{church.name}</strong>, and the Pastor will approve &amp; designate their ministry role!
+            </p>
           </div>
-        )}
 
-        {membership?.id && user && (
-          <div className="rounded-3xl border border-[#e5b454]/35 bg-[#171510] p-5 text-center">
-            <p className="text-xs font-bold uppercase tracking-widest text-[#e5b454]">
-              My Personal Invite QR (Downline Tracker)
-            </p>
-            <p className="mb-4 mt-1 text-xs text-slate-300">
-              Have new guests scan this QR — when they create their account, they automatically join{" "}
-              <strong>{church.name}</strong> under <strong>{user.fullName}</strong>&apos;s downline!
-            </p>
-            <QrCodeCanvas
-              value={leaderInviteUrl}
-              size={170}
-              label={leaderInviteUrl}
-              downloadFileName={`${church.slug}-leader-invite-qr`}
-            />
+          <QrCodeCanvas
+            value={inviteUrl}
+            size={210}
+            label={inviteUrl}
+            downloadFileName={`${church.slug}-church-invite-qr`}
+          />
+
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
             <button
               onClick={() => {
-                navigator.clipboard.writeText(leaderInviteUrl);
+                navigator.clipboard.writeText(inviteUrl);
                 setCopied(true);
                 setTimeout(() => setCopied(false), 2000);
               }}
-              className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[#e5b454] px-4 py-2 text-xs font-extrabold text-[#090b10]"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#f0c76e] to-[#d49a35] px-5 py-2.5 text-xs font-extrabold text-[#090b10]"
             >
               {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-              {copied ? "Leader Invite Link Copied!" : "Copy My Personal Invite Link"}
+              {copied ? "Invite Link Copied!" : "Copy Church Invite Link"}
             </button>
           </div>
-        )}
-
-        <div className="rounded-3xl border border-white/10 bg-[#141821] p-5 text-center">
-          <p className="text-xs font-bold uppercase tracking-widest text-emerald-400">
-            Official Church Welcome QR Poster
-          </p>
-          <p className="mb-4 mt-1 text-xs text-slate-400">
-            Scan to open {church.name} directly on any smartphone and sign up as a member.
-          </p>
-          <QrCodeCanvas
-            value={inviteUrl}
-            size={170}
-            label={inviteUrl}
-            downloadFileName={`${church.slug}-invite-qr`}
-          />
-          <button
-            onClick={() => {
-              navigator.clipboard.writeText(inviteUrl);
-              setCopied(true);
-              setTimeout(() => setCopied(false), 2000);
-            }}
-            className="mt-4 inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-[#0b0e15] px-4 py-2 text-xs font-extrabold text-white hover:border-[#e5b454]/50"
-          >
-            {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5 text-[#e5b454]" />}
-            {copied ? "Link Copied!" : "Copy Church Welcome Link"}
-          </button>
         </div>
       </div>
     );
@@ -728,8 +737,8 @@ export function MoreView({
       onClick: () => onNavigate("prayers"),
     },
     {
-      label: "My QR ID & Church Welcome QR",
-      sub: "Digital member pass & church invite link",
+      label: "Church Invite QR Code",
+      sub: "1 official QR code to invite members to join & sign up",
       icon: QrCode,
       onClick: () => onNavigate("qrid"),
     },
@@ -779,34 +788,94 @@ export function MoreView({
     <div className="space-y-4">
       <h2 className="text-xl font-extrabold text-white">More</h2>
 
-      {/* User Header Card */}
-      <div className="flex items-center justify-between gap-3.5 rounded-2xl border border-white/10 bg-[#141821] p-4">
-        <div className="flex items-center gap-3.5 min-w-0">
-          <div
-            className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-base font-extrabold text-[#090b10]"
-            style={{ backgroundColor: church.primaryColor }}
-          >
-            {(user?.fullName || "GU").slice(0, 2).toUpperCase()}
-          </div>
-          <div className="min-w-0">
-            <p className="truncate text-sm font-bold text-white">
-              {user?.fullName || "Guest Visitor"}
-            </p>
-            <p className="text-xs text-[#e5b454]">
-              {membership ? ROLE_LABELS[membership.role] || membership.role : "Not joined yet"}
-            </p>
-          </div>
+      {/* Facebook-Style User Profile & Cover Photo Card */}
+      <div className="overflow-hidden rounded-3xl border border-white/10 bg-[#141821]">
+        {/* Cover Photo */}
+        <div className="relative h-28 w-full bg-gradient-to-r from-[#2c2111] via-[#1c1710] to-[#111520]">
+          {user?.coverUrl && (
+            <img
+              src={user.coverUrl}
+              alt="Cover photo"
+              className="h-full w-full object-cover"
+            />
+          )}
+          <div className="absolute inset-0 bg-gradient-to-t from-[#141821]/80 via-transparent to-transparent" />
+          {user && (
+            <label className="absolute right-3 top-3 inline-flex cursor-pointer items-center gap-1 rounded-xl border border-white/15 bg-black/60 px-2.5 py-1.5 text-[10px] font-bold text-white backdrop-blur-md hover:border-[#e5b454]">
+              {uploadingMedia === "cover" ? (
+                <Loader2 className="h-3 w-3 animate-spin text-[#e5b454]" />
+              ) : (
+                <Camera className="h-3 w-3 text-[#e5b454]" />
+              )}
+              Edit Cover
+              <input
+                type="file"
+                accept="image/*"
+                onChange={(e) => handleOwnMediaUpload("cover", e)}
+                className="hidden"
+              />
+            </label>
+          )}
         </div>
-        <button
-          onClick={() => onNavigate("billing")}
-          className="shrink-0 rounded-full bg-[#e5b454]/15 px-3 py-1 text-[10px] font-extrabold uppercase tracking-wider text-[#e5b454] ring-1 ring-[#e5b454]/30 hover:bg-[#e5b454]/25"
-        >
-          {church.planTier === "PRO"
-            ? "PRO"
-            : church.planTier === "ADVANCE"
-              ? "ADVANCE"
-              : "BASIC • FREE"}
-        </button>
+
+        {/* Overlapping Profile Avatar + Name */}
+        <div className="relative flex items-end justify-between gap-3 px-4 pb-4 pt-2">
+          <div className="flex items-end gap-3 min-w-0">
+            <div className="relative -mt-10 shrink-0">
+              {user?.avatarUrl ? (
+                <img
+                  src={user.avatarUrl}
+                  alt={user.fullName}
+                  className="h-16 w-16 rounded-full border-4 border-[#141821] object-cover shadow-lg"
+                />
+              ) : (
+                <div
+                  className="flex h-16 w-16 items-center justify-center rounded-full border-4 border-[#141821] text-lg font-extrabold text-[#090b10] shadow-lg"
+                  style={{ backgroundColor: church.primaryColor }}
+                >
+                  {(user?.fullName || "GU").slice(0, 2).toUpperCase()}
+                </div>
+              )}
+              {user && (
+                <label
+                  className="absolute -bottom-0.5 -right-0.5 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full border-2 border-[#141821] bg-[#e5b454] text-[#090b10] shadow"
+                  title="Change Profile Photo"
+                >
+                  {uploadingMedia === "avatar" ? (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <Camera className="h-3 w-3" />
+                  )}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => handleOwnMediaUpload("avatar", e)}
+                    className="hidden"
+                  />
+                </label>
+              )}
+            </div>
+            <div className="min-w-0 pb-0.5">
+              <p className="truncate text-sm font-extrabold text-white">
+                {user?.fullName || "Guest Visitor"}
+              </p>
+              <p className="text-xs font-semibold text-[#e5b454]">
+                {membership ? ROLE_LABELS[membership.role] || membership.role : "Not joined yet"}
+              </p>
+            </div>
+          </div>
+
+          <button
+            onClick={() => onNavigate("billing")}
+            className="shrink-0 rounded-full bg-[#e5b454]/15 px-3 py-1 text-[10px] font-extrabold uppercase tracking-wider text-[#e5b454] ring-1 ring-[#e5b454]/30 hover:bg-[#e5b454]/25"
+          >
+            {church.planTier === "PRO"
+              ? "PRO"
+              : church.planTier === "ADVANCE"
+                ? "ADVANCE"
+                : "BASIC • FREE"}
+          </button>
+        </div>
       </div>
 
       {/* Upgrade Plan Highlight Card */}

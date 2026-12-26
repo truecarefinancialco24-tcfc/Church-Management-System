@@ -32,6 +32,7 @@ export interface ChurchInfo {
   churchGoal: string | null;
   coreValues: string | null;
   logoUrl: string | null;
+  bannerUrl: string | null;
   primaryColor: string;
   accentColor: string;
   address: string | null;
@@ -86,6 +87,7 @@ export interface MemberItem {
   email: string;
   phone: string | null;
   avatarUrl: string | null;
+  coverUrl: string | null;
   role: string;
   ministryTitle: string | null;
   memberStatus: string;

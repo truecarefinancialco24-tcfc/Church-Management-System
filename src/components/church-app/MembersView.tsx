@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ArrowLeft,
   Calendar,
@@ -8,6 +8,7 @@ import {
   Check,
   CheckCircle2,
   ChevronRight,
+  Clock,
   GitBranch,
   Loader2,
   Mail,
@@ -17,12 +18,15 @@ import {
   Plus,
   Search,
   Sparkles,
+  UserCheck,
   Users,
   X,
+  XCircle,
 } from "lucide-react";
 import {
   AGE_GROUP_LABELS,
   DISCIPLESHIP_STAGES,
+  formatDate,
   formatDisplayEmail,
   MINISTRY_TITLES,
   ROLE_LABELS,
@@ -38,7 +42,12 @@ interface MembersViewProps {
   currentMembershipId?: string | null;
   currentRole?: string | null;
   canManage: boolean;
+  initialFilter?: "ALL" | "PENDING";
   onMembersChange: (next: MemberItem[]) => void;
+  onOwnMediaUpdated?: (media: {
+    avatarUrl?: string | null;
+    coverUrl?: string | null;
+  }) => void;
 }
 
 const AVATAR_COLORS = [
@@ -85,12 +94,21 @@ export function MembersView({
   currentMembershipId = null,
   currentRole = null,
   canManage,
+  initialFilter = "ALL",
   onMembersChange,
+  onOwnMediaUpdated,
 }: MembersViewProps) {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<
-    "ALL" | "DOWNLINE" | "LEADERS" | "NEW_BELIEVERS"
-  >("ALL");
+    "ALL" | "PENDING" | "DOWNLINE" | "LEADERS" | "NEW_BELIEVERS"
+  >(initialFilter);
+
+  useEffect(() => {
+    if (initialFilter === "PENDING") {
+      setFilter("PENDING");
+      setSelectedId(null);
+    }
+  }, [initialFilter]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [profileTab, setProfileTab] = useState<
     "overview" | "discipleship" | "downline" | "attendance"
@@ -135,13 +153,33 @@ export function MembersView({
   const [editError, setEditError] = useState<string | null>(null);
   const [editNotice, setEditNotice] = useState<string | null>(null);
 
+  // Pastor Approval & Role Designation modal state
+  const [approveTarget, setApproveTarget] = useState<MemberItem | null>(null);
+  const [approveRole, setApproveRole] = useState<string>("MEMBER");
+  const [approveMinistryTitle, setApproveMinistryTitle] = useState<string>("Member");
+  const [approveStatus, setApproveStatus] = useState<string>("ACTIVE");
+  const [approveLeaderId, setApproveLeaderId] = useState<string>("");
+  const [approveGroupId, setApproveGroupId] = useState<string>("");
+  const [approving, setApproving] = useState(false);
+  const [decliningId, setDecliningId] = useState<string | null>(null);
+  const [uploadingProfileMedia, setUploadingProfileMedia] = useState<
+    "avatar" | "cover" | null
+  >(null);
+
   const memberById = new Map(members.map((m) => [m.id, m]));
   const selectedMember = selectedId ? memberById.get(selectedId) || null : null;
 
   const canAssignHighRoles = currentRole === "OWNER" || currentRole === "ADMIN";
   const isOwner = currentRole === "OWNER";
 
-  const leaderList = members.filter(
+  const pendingMembers = members.filter(
+    (m) => m.memberStatus === "PENDING_APPROVAL"
+  );
+  const approvedMembers = members.filter(
+    (m) => m.memberStatus !== "PENDING_APPROVAL"
+  );
+
+  const leaderList = approvedMembers.filter(
     (m) =>
       m.role === "OWNER" ||
       m.role === "ADMIN" ||
@@ -150,15 +188,17 @@ export function MembersView({
       (m.ministryTitle || "").toLowerCase().includes("pastor") ||
       (m.ministryTitle || "").toLowerCase().includes("leader")
   );
-  const newBelieverCount = members.filter(
+  const newBelieverCount = approvedMembers.filter(
     (m) => m.memberStatus === "NEW_BELIEVER" || m.memberStatus === "FIRST_TIMER"
   ).length;
 
   const myDownlineSet = currentMembershipId
-    ? collectDownlineIds(currentMembershipId, members)
+    ? collectDownlineIds(currentMembershipId, approvedMembers)
     : new Set<string>();
 
-  const filtered = members.filter((m) => {
+  const baseList = filter === "PENDING" ? pendingMembers : approvedMembers;
+
+  const filtered = baseList.filter((m) => {
     if (filter === "DOWNLINE" && !myDownlineSet.has(m.id)) {
       return false;
     }
@@ -264,6 +304,7 @@ export function MembersView({
             email: m.user.email,
             phone: m.user.phone,
             avatarUrl: m.user.avatarUrl || null,
+            coverUrl: m.user.coverUrl || null,
             role: m.role,
             ministryTitle: m.ministryTitle || null,
             memberStatus: m.memberStatus,
@@ -359,6 +400,7 @@ export function MembersView({
                   fullName: m.user.fullName,
                   phone: m.user.phone,
                   avatarUrl: m.user.avatarUrl || item.avatarUrl,
+                  coverUrl: m.user.coverUrl !== undefined ? m.user.coverUrl : item.coverUrl,
                   role: m.role,
                   ministryTitle: m.ministryTitle || null,
                   memberStatus: m.memberStatus,
@@ -390,8 +432,153 @@ export function MembersView({
     }
   }
 
+  async function handleProfileMediaUpload(
+    member: MemberItem,
+    kind: "avatar" | "cover",
+    e: React.ChangeEvent<HTMLInputElement>
+  ) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingProfileMedia(kind);
+    try {
+      const compressed = await compressImageFile(file, {
+        maxWidth: kind === "cover" ? 1100 : 320,
+        maxHeight: kind === "cover" ? 460 : 320,
+        quality: kind === "cover" ? 0.78 : 0.82,
+      });
+      const isSelf = member.id === currentMembershipId;
+      const endpoint = isSelf
+        ? "/api/auth/media"
+        : `/api/churches/${churchSlug}/members`;
+      const method = isSelf ? "POST" : "PATCH";
+      const body = isSelf
+        ? kind === "cover"
+          ? { coverUrl: compressed }
+          : { avatarUrl: compressed }
+        : {
+            membershipId: member.id,
+            ...(kind === "cover"
+              ? { coverUrl: compressed }
+              : { avatarUrl: compressed }),
+          };
+
+      const res = await fetch(endpoint, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (res.ok) {
+        onMembersChange(
+          members.map((m) =>
+            m.id === member.id
+              ? {
+                  ...m,
+                  ...(kind === "cover"
+                    ? { coverUrl: compressed }
+                    : { avatarUrl: compressed }),
+                }
+              : m
+          )
+        );
+        if (isSelf) {
+          onOwnMediaUpdated?.(
+            kind === "cover" ? { coverUrl: compressed } : { avatarUrl: compressed }
+          );
+        }
+        setEditNotice(
+          kind === "cover"
+            ? "Cover photo updated!"
+            : "Profile photo updated!"
+        );
+        setTimeout(() => setEditNotice(null), 3000);
+      }
+    } finally {
+      setUploadingProfileMedia(null);
+    }
+  }
+
+  function openApproveModal(member: MemberItem) {
+    setApproveTarget(member);
+    setApproveRole("MEMBER");
+    setApproveMinistryTitle("Member");
+    setApproveStatus("ACTIVE");
+    setApproveLeaderId(member.invitedByMembershipId || currentMembershipId || "");
+    setApproveGroupId("");
+  }
+
+  async function handleConfirmApprove(e: React.FormEvent) {
+    e.preventDefault();
+    if (!approveTarget) return;
+    setApproving(true);
+    try {
+      const res = await fetch(`/api/churches/${churchSlug}/members`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          membershipId: approveTarget.id,
+          role: approveRole,
+          ministryTitle: approveMinistryTitle,
+          memberStatus: approveStatus,
+          invitedByMembershipId: approveLeaderId || null,
+          lifeGroupId: approveGroupId || null,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.member) {
+        const m = data.member;
+        onMembersChange(
+          members.map((item) =>
+            item.id === approveTarget.id
+              ? {
+                  ...item,
+                  role: m.role,
+                  ministryTitle: m.ministryTitle || null,
+                  memberStatus: m.memberStatus,
+                  invitedByMembershipId: m.invitedByMembershipId || null,
+                  lifeGroups: (m.lifeGroupLinks || []).map(
+                    (l: {
+                      lifeGroup: {
+                        id: string;
+                        name: string;
+                        color: string;
+                        category: string;
+                      };
+                    }) => l.lifeGroup
+                  ),
+                }
+              : item
+          )
+        );
+        setApproveTarget(null);
+        setEditNotice(
+          `${approveTarget.fullName} approved & designated as ${approveMinistryTitle}!`
+        );
+        setTimeout(() => setEditNotice(null), 4000);
+      }
+    } finally {
+      setApproving(false);
+    }
+  }
+
+  async function handleDeclineMember(member: MemberItem) {
+    setDecliningId(member.id);
+    try {
+      const res = await fetch(
+        `/api/churches/${churchSlug}/members?membershipId=${encodeURIComponent(
+          member.id
+        )}`,
+        { method: "DELETE" }
+      );
+      if (res.ok) {
+        onMembersChange(members.filter((m) => m.id !== member.id));
+      }
+    } finally {
+      setDecliningId(null);
+    }
+  }
+
   // =========================================================================
-  // MEMBER PROFILE SCREEN (with Discipleship Journey & Downline Tree)
+  // MEMBER PROFILE SCREEN (Facebook-Style Cover + Profile Photo + Downline)
   // =========================================================================
   if (selectedMember) {
     const color =
@@ -400,10 +587,12 @@ export function MembersView({
     const inviter = selectedMember.invitedByMembershipId
       ? memberById.get(selectedMember.invitedByMembershipId)
       : null;
-    const directInvites = members.filter(
+    const directInvites = approvedMembers.filter(
       (m) => m.invitedByMembershipId === selectedMember.id
     );
-    const totalDownlineIds = collectDownlineIds(selectedMember.id, members);
+    const totalDownlineIds = collectDownlineIds(selectedMember.id, approvedMembers);
+    const canEditPhotos =
+      canManage || selectedMember.id === currentMembershipId;
 
     return (
       <div className="space-y-5">
@@ -439,48 +628,103 @@ export function MembersView({
           </div>
         )}
 
-        {/* Avatar & Summary */}
-        <div className="rounded-3xl border border-white/10 bg-[#141821] p-5">
-          <div className="flex items-center gap-4">
-            {selectedMember.avatarUrl ? (
+        {/* FACEBOOK-STYLE COVER PHOTO + OVERLAPPING PROFILE PIC CARD */}
+        <div className="overflow-hidden rounded-3xl border border-white/10 bg-[#141821]">
+          {/* Cover Photo Banner */}
+          <div className="relative h-36 w-full bg-gradient-to-r from-[#2c2111] via-[#1c1710] to-[#111520] sm:h-44">
+            {selectedMember.coverUrl && (
               <img
-                src={selectedMember.avatarUrl}
-                alt={selectedMember.fullName}
-                className="h-16 w-16 shrink-0 rounded-full border-2 border-[#e5b454]/50 object-cover shadow-lg"
+                src={selectedMember.coverUrl}
+                alt={`${selectedMember.fullName} cover`}
+                className="h-full w-full object-cover"
               />
-            ) : (
-              <div
-                className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full text-xl font-extrabold text-[#090b10] shadow-lg"
-                style={{ backgroundColor: color }}
-              >
-                {initials(selectedMember.fullName)}
-              </div>
             )}
-            <div className="min-w-0">
-              <h3 className="truncate text-lg font-extrabold text-white">
-                {selectedMember.fullName}
-              </h3>
-              <div className="mt-1 flex flex-wrap gap-1.5">
-                <span className="rounded-full bg-[#e5b454] px-2.5 py-0.5 text-[10px] font-extrabold text-[#090b10]">
-                  {selectedMember.ministryTitle ||
-                    ROLE_LABELS[selectedMember.role] ||
-                    selectedMember.role}
-                </span>
-                <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[10px] font-semibold text-slate-200">
-                  {STATUS_LABELS[selectedMember.memberStatus] ||
-                    selectedMember.memberStatus}
-                </span>
-                <span className="rounded-full bg-sky-500/15 px-2.5 py-0.5 text-[10px] font-bold text-sky-300">
-                  {AGE_GROUP_LABELS[selectedMember.ageGroup] || selectedMember.ageGroup}
-                </span>
-                <span className="rounded-full bg-purple-500/20 px-2.5 py-0.5 text-[10px] font-bold text-purple-300">
-                  Level {selectedMember.discipleshipStage}/5
-                </span>
-              </div>
-            </div>
+            <div className="absolute inset-0 bg-gradient-to-t from-[#141821] via-transparent to-transparent" />
+            {canEditPhotos && (
+              <label className="absolute right-3 top-3 inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/15 bg-black/60 px-3 py-1.5 text-[11px] font-bold text-white backdrop-blur-md hover:border-[#e5b454]">
+                {uploadingProfileMedia === "cover" ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[#e5b454]" />
+                ) : (
+                  <Camera className="h-3.5 w-3.5 text-[#e5b454]" />
+                )}
+                {selectedMember.coverUrl ? "Edit Cover" : "Add Cover Photo"}
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) =>
+                    handleProfileMediaUpload(selectedMember, "cover", e)
+                  }
+                  className="hidden"
+                />
+              </label>
+            )}
           </div>
 
-          <div className="mt-4 space-y-2 border-t border-white/10 pt-4 text-xs text-slate-300">
+          <div className="px-5 pb-5 pt-2">
+            <div className="flex flex-wrap items-end gap-4">
+              {/* Overlapping Circular Profile Photo */}
+              <div className="relative -mt-12 shrink-0">
+                {selectedMember.avatarUrl ? (
+                  <img
+                    src={selectedMember.avatarUrl}
+                    alt={selectedMember.fullName}
+                    className="h-20 w-20 rounded-full border-4 border-[#141821] object-cover shadow-xl"
+                  />
+                ) : (
+                  <div
+                    className="flex h-20 w-20 items-center justify-center rounded-full border-4 border-[#141821] text-2xl font-extrabold text-[#090b10] shadow-xl"
+                    style={{ backgroundColor: color }}
+                  >
+                    {initials(selectedMember.fullName)}
+                  </div>
+                )}
+                {canEditPhotos && (
+                  <label
+                    className="absolute bottom-0 right-0 flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border-2 border-[#141821] bg-[#e5b454] text-[#090b10] shadow-md hover:brightness-110"
+                    title="Upload Profile Picture"
+                  >
+                    {uploadingProfileMedia === "avatar" ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Camera className="h-3.5 w-3.5" />
+                    )}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) =>
+                        handleProfileMediaUpload(selectedMember, "avatar", e)
+                      }
+                      className="hidden"
+                    />
+                  </label>
+                )}
+              </div>
+
+              <div className="min-w-0 flex-1 pb-0.5">
+                <h3 className="truncate text-xl font-extrabold text-white">
+                  {selectedMember.fullName}
+                </h3>
+                <div className="mt-1 flex flex-wrap gap-1.5">
+                  <span className="rounded-full bg-[#e5b454] px-2.5 py-0.5 text-[10px] font-extrabold text-[#090b10]">
+                    {selectedMember.ministryTitle ||
+                      ROLE_LABELS[selectedMember.role] ||
+                      selectedMember.role}
+                  </span>
+                  <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[10px] font-semibold text-slate-200">
+                    {STATUS_LABELS[selectedMember.memberStatus] ||
+                      selectedMember.memberStatus}
+                  </span>
+                  <span className="rounded-full bg-sky-500/15 px-2.5 py-0.5 text-[10px] font-bold text-sky-300">
+                    {AGE_GROUP_LABELS[selectedMember.ageGroup] || selectedMember.ageGroup}
+                  </span>
+                  <span className="rounded-full bg-purple-500/20 px-2.5 py-0.5 text-[10px] font-bold text-purple-300">
+                    Level {selectedMember.discipleshipStage}/5
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-4 space-y-2 border-t border-white/10 pt-4 text-xs text-slate-300">
             {selectedMember.phone && (
               <p className="flex items-center gap-2">
                 <Phone className="h-3.5 w-3.5 text-[#e5b454]" />
@@ -529,6 +773,7 @@ export function MembersView({
                 {selectedMember.address}
               </p>
             )}
+          </div>
           </div>
         </div>
 
@@ -936,17 +1181,31 @@ export function MembersView({
         />
       </div>
 
-      {/* Filter Pills including My Invites / Downline */}
+      {editNotice && (
+        <div className="rounded-2xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-2.5 text-xs font-bold text-emerald-300">
+          {editNotice}
+        </div>
+      )}
+
+      {/* Filter Pills including Pastor Pending Approval Queue & Downline */}
       <div className="flex flex-wrap gap-2">
         {(
           [
-            { id: "ALL", label: `All (${members.length})` },
+            { id: "ALL" as const, label: `All (${approvedMembers.length})` },
+            ...(canAssignHighRoles
+              ? [
+                  {
+                    id: "PENDING" as const,
+                    label: `Pending Approval (${pendingMembers.length})`,
+                  },
+                ]
+              : []),
             ...(currentMembershipId
               ? [{ id: "DOWNLINE" as const, label: `My Downline (${myDownlineSet.size})` }]
               : []),
-            { id: "LEADERS", label: `Pastors & Leaders (${leaderList.length})` },
-            { id: "NEW_BELIEVERS", label: `New Believers (${newBelieverCount})` },
-          ] as const
+            { id: "LEADERS" as const, label: `Pastors & Leaders (${leaderList.length})` },
+            { id: "NEW_BELIEVERS" as const, label: `New Believers (${newBelieverCount})` },
+          ]
         ).map((pill) => (
           <button
             key={pill.id}
@@ -954,7 +1213,9 @@ export function MembersView({
             className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
               filter === pill.id
                 ? "bg-[#e5b454] text-[#090b10]"
-                : "border border-white/10 bg-[#141821] text-slate-300 hover:border-white/25"
+                : pill.id === "PENDING" && pendingMembers.length > 0
+                  ? "border border-[#e5b454] bg-[#e5b454]/15 text-[#e5b454]"
+                  : "border border-white/10 bg-[#141821] text-slate-300 hover:border-white/25"
             }`}
           >
             {pill.label}
@@ -962,14 +1223,85 @@ export function MembersView({
         ))}
       </div>
 
-      {/* Member Rows */}
+      {/* Member Rows OR Pending Pastor Approval Cards */}
       <div className="space-y-2.5">
         {filtered.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-white/15 bg-[#141821] p-8 text-center text-xs text-slate-400">
-            {filter === "DOWNLINE"
-              ? "No invites under your downline yet. Tap Add Member above or share your Leader Invite QR!"
-              : "No members match your filter."}
+            {filter === "PENDING"
+              ? "No pending membership requests right now. New members who scan your Church Invite QR will appear here for your approval."
+              : filter === "DOWNLINE"
+                ? "No invites under your downline yet."
+                : "No members match your filter."}
           </div>
+        ) : filter === "PENDING" ? (
+          filtered.map((m) => {
+            const color = AVATAR_COLORS[m.fullName.length % AVATAR_COLORS.length];
+            const cleanEmail = formatDisplayEmail(m.email);
+            return (
+              <div
+                key={m.id}
+                className="rounded-2xl border border-[#e5b454]/40 bg-[#19150d] p-4 space-y-3"
+              >
+                <div className="flex items-center gap-3">
+                  {m.avatarUrl ? (
+                    <img
+                      src={m.avatarUrl}
+                      alt={m.fullName}
+                      className="h-12 w-12 shrink-0 rounded-full border-2 border-[#e5b454]/50 object-cover"
+                    />
+                  ) : (
+                    <div
+                      className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-sm font-extrabold text-[#090b10]"
+                      style={{ backgroundColor: color }}
+                    >
+                      {initials(m.fullName)}
+                    </div>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <p className="truncate text-sm font-extrabold text-white">
+                        {m.fullName}
+                      </p>
+                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/20 px-2 py-0.5 text-[9px] font-extrabold text-amber-300">
+                        <Clock className="h-2.5 w-2.5" />
+                        Pending Approval
+                      </span>
+                    </div>
+                    <p className="mt-0.5 truncate text-[11px] text-slate-300">
+                      {AGE_GROUP_LABELS[m.ageGroup] || m.ageGroup}
+                      {m.phone ? ` • ${m.phone}` : ""}
+                      {cleanEmail ? ` • ${cleanEmail}` : ""}
+                    </p>
+                    <p className="text-[10px] text-slate-400">
+                      Requested {formatDate(m.joinedAt)}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <button
+                    onClick={() => openApproveModal(m)}
+                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-extrabold text-[#090b10] hover:bg-emerald-400"
+                  >
+                    <UserCheck className="h-4 w-4" />
+                    Approve &amp; Designate Role
+                  </button>
+                  <button
+                    onClick={() => handleDeclineMember(m)}
+                    disabled={decliningId === m.id}
+                    className="inline-flex items-center justify-center gap-1 rounded-xl border border-rose-500/40 px-3.5 py-2 text-xs font-bold text-rose-400 hover:bg-rose-500/10 disabled:opacity-50"
+                  >
+                    {decliningId === m.id ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <XCircle className="h-3.5 w-3.5" />
+                    )}
+                    Decline
+                  </button>
+                </div>
+              </div>
+            );
+          })
         ) : (
           filtered.map((m) => {
             const color = AVATAR_COLORS[m.fullName.length % AVATAR_COLORS.length];
@@ -1035,6 +1367,133 @@ export function MembersView({
           })
         )}
       </div>
+
+      {/* Pastor Approval & Role Designation Modal */}
+      {approveTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+          <div className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-3xl border border-[#e5b454]/40 bg-[#121620] p-6">
+            <div className="mb-4 flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-extrabold text-white">
+                  Approve &amp; Designate Member
+                </h3>
+                <p className="text-xs text-[#e5b454]">{approveTarget.fullName}</p>
+              </div>
+              <button
+                onClick={() => setApproveTarget(null)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-white/10"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmApprove} className="space-y-3">
+              <div>
+                <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
+                  Designate Ministry Position
+                </label>
+                <select
+                  value={approveMinistryTitle}
+                  onChange={(e) => setApproveMinistryTitle(e.target.value)}
+                  className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3 py-2.5 text-xs text-white"
+                >
+                  {MINISTRY_TITLES.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
+                  Member Status
+                </label>
+                <select
+                  value={approveStatus}
+                  onChange={(e) => setApproveStatus(e.target.value)}
+                  className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3 py-2.5 text-xs text-white"
+                >
+                  <option value="ACTIVE">Active Member</option>
+                  <option value="NEW_BELIEVER">New Believer</option>
+                  <option value="FIRST_TIMER">First Timer</option>
+                  <option value="IN_DISCIPLESHIP">In Discipleship</option>
+                  <option value="LEADER">Leader</option>
+                  <option value="WORKER">Worker</option>
+                  <option value="VOLUNTEER">Volunteer</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
+                  App Access Role
+                </label>
+                <select
+                  value={approveRole}
+                  onChange={(e) => setApproveRole(e.target.value)}
+                  className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3 py-2.5 text-xs text-white"
+                >
+                  <option value="MEMBER">Member (Standard Access)</option>
+                  <option value="LEADER">Leader (Downline, Attendance &amp; Groups — No Finances)</option>
+                  {isOwner && (
+                    <option value="TREASURER">Finance Team (Treasury &amp; Reports Access)</option>
+                  )}
+                  <option value="ADMIN">Church Admin (Full Management)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
+                  Assign Under Leader (Optional)
+                </label>
+                <select
+                  value={approveLeaderId}
+                  onChange={(e) => setApproveLeaderId(e.target.value)}
+                  className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3 py-2.5 text-xs text-white"
+                >
+                  <option value="">Direct Church Member</option>
+                  {approvedMembers.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.fullName} ({m.ministryTitle || ROLE_LABELS[m.role] || m.role})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
+                  Assign Life Group (Optional)
+                </label>
+                <select
+                  value={approveGroupId}
+                  onChange={(e) => setApproveGroupId(e.target.value)}
+                  className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3 py-2.5 text-xs text-white"
+                >
+                  <option value="">Not assigned yet</option>
+                  {groups.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <button
+                type="submit"
+                disabled={approving}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 py-3 text-sm font-extrabold text-[#090b10] hover:bg-emerald-400 disabled:opacity-60"
+              >
+                {approving ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <UserCheck className="h-4 w-4" />
+                )}
+                Approve &amp; Welcome to Church
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Add Member Modal (Expanded Ministries, Optional Email, Age Groups, Invited-By Leader) */}
       {showAddModal && (

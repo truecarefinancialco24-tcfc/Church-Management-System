@@ -12,12 +12,15 @@ import {
   Calendar,
   CalendarCheck,
   CalendarDays,
+  Camera,
   ClipboardCheck,
+  Clock,
   Crown,
   HandHeart,
   HeartHandshake,
   Home,
   Loader2,
+  LogOut,
   Menu,
   MessageSquarePlus,
   PlayCircle,
@@ -27,6 +30,7 @@ import {
   Users,
   UsersRound,
 } from "lucide-react";
+import { compressImageFile } from "@/lib/image-compress";
 import {
   getPlan,
   getSubscriptionLifecycle,
@@ -76,7 +80,13 @@ import {
 
 interface ChurchPortalClientProps {
   church: ChurchInfo;
-  user: { id: string; fullName: string; email: string } | null;
+  user: {
+    id: string;
+    fullName: string;
+    email: string;
+    avatarUrl?: string | null;
+    coverUrl?: string | null;
+  } | null;
   refLeaderId?: string | null;
   isPlatformAdmin?: boolean;
   membership: {
@@ -109,7 +119,7 @@ interface ChurchPortalClientProps {
 
 export function ChurchPortalClient({
   church: initialChurch,
-  user,
+  user: initialUser,
   refLeaderId = null,
   isPlatformAdmin = false,
   membership: initialMembership,
@@ -134,9 +144,16 @@ export function ChurchPortalClient({
 }: ChurchPortalClientProps) {
   const router = useRouter();
   const [church, setChurch] = useState(initialChurch);
+  const [user, setUser] = useState(initialUser);
   const [screen, setScreen] = useState<AppScreen>("home");
+  const [membersInitialFilter, setMembersInitialFilter] = useState<
+    "ALL" | "PENDING"
+  >("ALL");
   const [membership, setMembership] = useState(initialMembership);
   const [joining, setJoining] = useState(false);
+  const [uploadingPendingMedia, setUploadingPendingMedia] = useState<
+    "avatar" | "cover" | null
+  >(null);
 
   const [members, setMembers] = useState(initialMembers);
   const [groups, setGroups] = useState(initialGroups);
@@ -187,6 +204,201 @@ export function ChurchPortalClient({
     } else {
       setSubscriptions((prev) => [updated.record, ...prev]);
     }
+  }
+
+  function handleUserMediaChange(media: {
+    avatarUrl?: string | null;
+    coverUrl?: string | null;
+  }) {
+    setUser((prev) => (prev ? { ...prev, ...media } : prev));
+    if (membership) {
+      setMembers((prev) =>
+        prev.map((m) =>
+          m.id === membership.id
+            ? {
+                ...m,
+                ...(media.avatarUrl !== undefined
+                  ? { avatarUrl: media.avatarUrl }
+                  : {}),
+                ...(media.coverUrl !== undefined
+                  ? { coverUrl: media.coverUrl }
+                  : {}),
+              }
+            : m
+        )
+      );
+    }
+  }
+
+  async function handlePendingOwnMedia(
+    kind: "avatar" | "cover",
+    e: React.ChangeEvent<HTMLInputElement>
+  ) {
+    const file = e.target.files?.[0];
+    if (!file || !user) return;
+    setUploadingPendingMedia(kind);
+    try {
+      const compressed = await compressImageFile(file, {
+        maxWidth: kind === "cover" ? 1100 : 320,
+        maxHeight: kind === "cover" ? 460 : 320,
+        quality: kind === "cover" ? 0.78 : 0.82,
+      });
+      const payload =
+        kind === "cover" ? { coverUrl: compressed } : { avatarUrl: compressed };
+      const res = await fetch("/api/auth/media", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (res.ok) handleUserMediaChange(payload);
+    } finally {
+      setUploadingPendingMedia(null);
+    }
+  }
+
+  // PENDING PASTOR APPROVAL SCREEN (For newly registered members via Church Invite QR)
+  if (
+    membership &&
+    membership.memberStatus === "PENDING_APPROVAL" &&
+    membership.role === "MEMBER" &&
+    !isPlatformAdmin
+  ) {
+    return (
+      <div className="min-h-screen bg-[#090b10] px-4 py-8 text-slate-100">
+        <div className="mx-auto max-w-lg space-y-5">
+          {/* Church Facebook-Style Cover & Logo */}
+          <div className="overflow-hidden rounded-3xl border border-[#e5b454]/35 bg-[#141821] shadow-2xl">
+            <div className="relative h-36 w-full bg-gradient-to-br from-[#2b2113] via-[#1b1610] to-[#11151f]">
+              {church.bannerUrl && (
+                <img
+                  src={church.bannerUrl}
+                  alt={church.name}
+                  className="h-full w-full object-cover"
+                />
+              )}
+              <div className="absolute inset-0 bg-gradient-to-t from-[#141821] via-[#141821]/30 to-transparent" />
+            </div>
+
+            <div className="px-6 pb-6 pt-2 text-center">
+              <div className="mx-auto -mt-12 inline-flex rounded-full border-4 border-[#141821] bg-[#141821] shadow-xl">
+                <ChurchEmblem
+                  color={church.primaryColor}
+                  logoUrl={church.logoUrl}
+                  alt={church.name}
+                  size={68}
+                />
+              </div>
+              <h1 className="mt-2 text-xl font-extrabold text-white">
+                {church.name}
+              </h1>
+              {church.city && (
+                <p className="text-xs text-slate-400">{church.city}</p>
+              )}
+
+              <div className="mt-4 inline-flex items-center gap-2 rounded-full border border-amber-400/40 bg-amber-400/15 px-4 py-1.5 text-xs font-extrabold text-amber-300">
+                <Clock className="h-4 w-4" />
+                Waiting for Pastor Approval
+              </div>
+
+              <p className="mt-3 text-xs leading-relaxed text-slate-300">
+                Welcome, <strong className="text-white">{user?.fullName}</strong>! Your account request for{" "}
+                <strong className="text-[#e5b454]">{church.name}</strong> has been received. Once your Senior Pastor or Church Admin approves your account and designates your ministry role, you will have full access!
+              </p>
+            </div>
+          </div>
+
+          {/* While waiting, let them set up their Facebook-Style Profile Pic & Cover Photo! */}
+          {user && (
+            <div className="overflow-hidden rounded-3xl border border-white/10 bg-[#141821]">
+              <div className="relative h-28 w-full bg-gradient-to-r from-[#2c2111] via-[#1c1710] to-[#111520]">
+                {user.coverUrl && (
+                  <img
+                    src={user.coverUrl}
+                    alt="Your cover"
+                    className="h-full w-full object-cover"
+                  />
+                )}
+                <label className="absolute right-3 top-3 inline-flex cursor-pointer items-center gap-1 rounded-xl border border-white/15 bg-black/60 px-2.5 py-1.5 text-[10px] font-bold text-white backdrop-blur-md hover:border-[#e5b454]">
+                  {uploadingPendingMedia === "cover" ? (
+                    <Loader2 className="h-3 w-3 animate-spin text-[#e5b454]" />
+                  ) : (
+                    <Camera className="h-3 w-3 text-[#e5b454]" />
+                  )}
+                  Upload Cover Photo
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => handlePendingOwnMedia("cover", e)}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+              <div className="flex items-end justify-between gap-3 px-5 pb-5 pt-2">
+                <div className="flex items-end gap-3">
+                  <div className="relative -mt-10 shrink-0">
+                    {user.avatarUrl ? (
+                      <img
+                        src={user.avatarUrl}
+                        alt={user.fullName}
+                        className="h-16 w-16 rounded-full border-4 border-[#141821] object-cover"
+                      />
+                    ) : (
+                      <div
+                        className="flex h-16 w-16 items-center justify-center rounded-full border-4 border-[#141821] text-lg font-extrabold text-[#090b10]"
+                        style={{ backgroundColor: church.primaryColor }}
+                      >
+                        {user.fullName.slice(0, 2).toUpperCase()}
+                      </div>
+                    )}
+                    <label className="absolute -bottom-0.5 -right-0.5 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full border-2 border-[#141821] bg-[#e5b454] text-[#090b10]">
+                      {uploadingPendingMedia === "avatar" ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Camera className="h-3 w-3" />
+                      )}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={(e) => handlePendingOwnMedia("avatar", e)}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
+                  <div className="pb-0.5">
+                    <p className="text-sm font-extrabold text-white">
+                      {user.fullName}
+                    </p>
+                    <p className="text-[11px] text-slate-400">
+                      Set your Profile Pic &amp; Cover Photo while waiting
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div className="flex items-center justify-between gap-3">
+            <button
+              onClick={() => router.refresh()}
+              className="flex-1 rounded-2xl bg-[#e5b454] py-3 text-xs font-extrabold text-[#090b10]"
+            >
+              Check Approval Status
+            </button>
+            <button
+              onClick={async () => {
+                await fetch("/api/auth/logout", { method: "POST" });
+                router.push("/auth");
+                router.refresh();
+              }}
+              className="inline-flex items-center gap-1.5 rounded-2xl border border-white/15 bg-[#141821] px-4 py-3 text-xs font-bold text-slate-300 hover:border-rose-500/40 hover:text-rose-300"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              Sign Out
+            </button>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   // FREEZE / ARCHIVE CHECK: Immediate pause with data preserved
@@ -305,7 +517,7 @@ export function ChurchPortalClient({
       icon: BookOpen,
       badge: activePlan.features.devotionals ? undefined : "ADV",
     },
-    { id: "qrid", label: "QR ID & Invite", icon: QrCode },
+    { id: "qrid", label: "Church Invite QR", icon: QrCode },
     ...(church.customModules.pastoralBooking
       ? [
           {
@@ -506,14 +718,22 @@ export function ChurchPortalClient({
                 ) : (
                   <button
                     onClick={() => setScreen("more")}
-                    className="flex h-9 w-9 items-center justify-center rounded-full border-2 text-xs font-extrabold text-[#090b10]"
+                    className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full border-2 text-xs font-extrabold text-[#090b10]"
                     style={{
                       backgroundColor: church.primaryColor,
                       borderColor: "rgba(255,255,255,0.2)",
                     }}
                     title={user.fullName}
                   >
-                    {user.fullName.slice(0, 2).toUpperCase()}
+                    {user.avatarUrl ? (
+                      <img
+                        src={user.avatarUrl}
+                        alt={user.fullName}
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      user.fullName.slice(0, 2).toUpperCase()
+                    )}
                   </button>
                 )}
               </div>
@@ -590,7 +810,17 @@ export function ChurchPortalClient({
                 events={events}
                 sermons={sermons}
                 latestAttendanceCount={latestAttendanceCount}
-                onNavigate={setScreen}
+                onNavigate={(next) => {
+                  if (next === "members") setMembersInitialFilter("ALL");
+                  setScreen(next);
+                }}
+                onOpenPendingApprovals={() => {
+                  setMembersInitialFilter("PENDING");
+                  setScreen("members");
+                }}
+                onBannerUpdated={(bannerUrl) =>
+                  setChurch((prev) => ({ ...prev, bannerUrl }))
+                }
               />
             )}
 
@@ -602,7 +832,9 @@ export function ChurchPortalClient({
                 currentMembershipId={membership?.id ?? null}
                 currentRole={membership?.role ?? null}
                 canManage={permissions.canAccessAdmin}
+                initialFilter={membersInitialFilter}
                 onMembersChange={setMembers}
+                onOwnMediaUpdated={handleUserMediaChange}
               />
             )}
 
@@ -702,6 +934,7 @@ export function ChurchPortalClient({
                   prayers={prayers}
                   devotionals={devotionals}
                   onNavigate={setScreen}
+                  onUserMediaChange={handleUserMediaChange}
                   onAnnouncementsChange={setAnnouncements}
                   onPrayersChange={setPrayers}
                   onDevotionalsChange={setDevotionals}

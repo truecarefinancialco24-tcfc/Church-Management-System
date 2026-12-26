@@ -62,6 +62,7 @@ export async function getCurrentUser() {
           fullName: true,
           phone: true,
           avatarUrl: true,
+          coverUrl: true,
           isPlatformAdmin: true,
           createdAt: true,
         },

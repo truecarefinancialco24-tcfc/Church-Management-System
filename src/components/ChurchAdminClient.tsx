@@ -44,6 +44,7 @@ interface ChurchAdminProps {
     churchGoal?: string | null;
     coreValues?: string | null;
     logoUrl: string | null;
+    bannerUrl?: string | null;
     primaryColor: string;
     accentColor: string;
     address: string | null;
@@ -178,6 +179,9 @@ export function ChurchAdminClient({
 
   const [churchName, setChurchName] = useState(church.name);
   const [logoUrl, setLogoUrl] = useState<string | null>(church.logoUrl);
+  const [bannerUrl, setBannerUrl] = useState<string | null>(
+    church.bannerUrl || null
+  );
   const [tagline, setTagline] = useState(church.tagline || "");
   const [description, setDescription] = useState(church.description || "");
   const [vision, setVision] = useState(church.vision || "");
@@ -390,6 +394,21 @@ export function ChurchAdminClient({
     }
   }
 
+  async function handleBannerUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const compressed = await compressImageFile(file, {
+        maxWidth: 1100,
+        maxHeight: 460,
+        quality: 0.78,
+      });
+      setBannerUrl(compressed);
+    } catch {
+      setErrorMsg("Could not process cover photo.");
+    }
+  }
+
   async function handleSaveSettings(e: React.FormEvent) {
     e.preventDefault();
     setSavingSettings(true);
@@ -401,6 +420,7 @@ export function ChurchAdminClient({
         body: JSON.stringify({
           name: churchName,
           logoUrl,
+          bannerUrl,
           tagline: tagline || null,
           description: description || null,
           vision: vision || null,
@@ -999,6 +1019,52 @@ export function ChurchAdminClient({
                   Auto-compressed for fast loading on phones. Click Save Church Branding below.
                 </p>
               </div>
+            </div>
+
+            {/* Church Cover Photo (Facebook-Style Banner) */}
+            <div className="rounded-2xl border border-white/10 bg-[#0b0e15] p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-bold text-white">
+                    Church Cover Photo (Facebook-Style Home Banner)
+                  </p>
+                  <p className="text-[11px] text-slate-400">
+                    Appears wide at the top of your Church Home Dashboard behind your logo.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#e5b454] px-3.5 py-2 text-xs font-extrabold text-[#090b10]">
+                    <Upload className="h-3.5 w-3.5" />
+                    Upload Cover Photo
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleBannerUpload}
+                      className="hidden"
+                    />
+                  </label>
+                  {bannerUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setBannerUrl(null)}
+                      className="rounded-xl border border-white/15 px-3 py-2 text-xs font-semibold text-slate-300 hover:bg-white/10"
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+              </div>
+              {bannerUrl ? (
+                <img
+                  src={bannerUrl}
+                  alt="Church cover preview"
+                  className="h-36 w-full rounded-xl border border-white/10 object-cover"
+                />
+              ) : (
+                <div className="flex h-24 w-full items-center justify-center rounded-xl border border-dashed border-white/15 bg-gradient-to-r from-[#2b2113] via-[#1b1610] to-[#11151f] text-xs text-slate-400">
+                  No cover photo uploaded yet — default warm gold theme banner will be shown
+                </div>
+              )}
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="sm:col-span-2">

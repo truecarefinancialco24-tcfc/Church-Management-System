@@ -110,6 +110,7 @@ export default async function ChurchAdminPage({
         churchGoal: church.churchGoal,
         coreValues: church.coreValues,
         logoUrl: church.logoUrl,
+        bannerUrl: church.bannerUrl,
         primaryColor: church.primaryColor,
         accentColor: church.accentColor,
         address: church.address,

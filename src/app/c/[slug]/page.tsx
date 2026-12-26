@@ -70,7 +70,14 @@ export default async function ChurchPortalPage({
       where: { churchId: church.id },
       include: {
         user: {
-          select: { id: true, fullName: true, email: true, phone: true, avatarUrl: true },
+          select: {
+            id: true,
+            fullName: true,
+            email: true,
+            phone: true,
+            avatarUrl: true,
+            coverUrl: true,
+          },
         },
         lifeGroupLinks: {
           include: {
@@ -225,6 +232,7 @@ export default async function ChurchPortalPage({
         churchGoal: church.churchGoal,
         coreValues: church.coreValues,
         logoUrl: church.logoUrl,
+        bannerUrl: church.bannerUrl,
         primaryColor: church.primaryColor,
         accentColor: church.accentColor,
         address: church.address,
@@ -241,7 +249,15 @@ export default async function ChurchPortalPage({
         customModules,
       }}
       user={
-        user ? { id: user.id, fullName: user.fullName, email: user.email } : null
+        user
+          ? {
+              id: user.id,
+              fullName: user.fullName,
+              email: user.email,
+              avatarUrl: user.avatarUrl,
+              coverUrl: user.coverUrl,
+            }
+          : null
       }
       refLeaderId={refLeaderId}
       isPlatformAdmin={Boolean(user?.isPlatformAdmin)}
@@ -271,6 +287,7 @@ export default async function ChurchPortalPage({
         email: m.user.email,
         phone: m.user.phone,
         avatarUrl: m.user.avatarUrl,
+        coverUrl: m.user.coverUrl,
         role: m.role,
         ministryTitle: m.ministryTitle,
         memberStatus: m.memberStatus,
