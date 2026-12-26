@@ -60,6 +60,7 @@ import {
   AppScreen,
   AttendanceItem,
   ChurchInfo,
+  ChurchPostItem,
   ChurchSermonItem,
   DevotionalItem,
   DonationItem,
@@ -115,6 +116,7 @@ interface ChurchPortalClientProps {
   initialBookings: PastoralBookingItem[];
   initialFeatureRequests: FeatureRequestItem[];
   initialRosters: ServiceRosterItem[];
+  initialPosts: ChurchPostItem[];
 }
 
 export function ChurchPortalClient({
@@ -141,6 +143,7 @@ export function ChurchPortalClient({
   initialBookings,
   initialFeatureRequests,
   initialRosters,
+  initialPosts,
 }: ChurchPortalClientProps) {
   const router = useRouter();
   const [church, setChurch] = useState(initialChurch);
@@ -169,6 +172,7 @@ export function ChurchPortalClient({
   const [bookings, setBookings] = useState(initialBookings);
   const [featureRequests, setFeatureRequests] = useState(initialFeatureRequests);
   const [rosters, setRosters] = useState(initialRosters);
+  const [posts, setPosts] = useState(initialPosts);
 
   const planTier = normalizePlanTier(church.planTier);
   const activePlan = getPlan(planTier);
@@ -796,19 +800,23 @@ export function ChurchPortalClient({
             {screen === "home" && (
               <DashboardView
                 church={church}
+                userId={user?.id ?? null}
                 userName={user?.fullName || "Guest"}
+                userAvatarUrl={user?.avatarUrl ?? null}
                 isSignedIn={Boolean(user)}
                 isMember={Boolean(membership)}
                 refLeaderId={refLeaderId}
                 canAccessAdmin={permissions.canAccessAdmin}
                 canManageChurch={permissions.canManageChurch}
                 canManageFinance={permissions.canManageFinance}
+                canPostLive={permissions.canPostAnnouncement}
                 hasLiveSermons={hasLiveSermons}
                 members={members}
                 groups={groups}
                 attendance={attendance}
                 events={events}
                 sermons={sermons}
+                posts={posts}
                 latestAttendanceCount={latestAttendanceCount}
                 onNavigate={(next) => {
                   if (next === "members") setMembersInitialFilter("ALL");
@@ -820,6 +828,10 @@ export function ChurchPortalClient({
                 }}
                 onBannerUpdated={(bannerUrl) =>
                   setChurch((prev) => ({ ...prev, bannerUrl }))
+                }
+                onPostsChange={setPosts}
+                onLiveSermonCreated={(created) =>
+                  setSermons((prev) => [created, ...prev])
                 }
               />
             )}

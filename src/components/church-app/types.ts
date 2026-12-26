@@ -265,6 +265,33 @@ export interface ServiceRosterItem {
   createdAt: string;
 }
 
+export interface ChurchPostCommentItem {
+  id: string;
+  authorId: string;
+  authorName: string;
+  authorAvatarUrl: string | null;
+  content: string;
+  createdAt: string;
+}
+
+export interface ChurchPostItem {
+  id: string;
+  authorId: string;
+  authorName: string;
+  authorAvatarUrl: string | null;
+  authorTitle: string | null;
+  postType: string;
+  content: string;
+  imageUrl: string | null;
+  status: string;
+  flagReason: string | null;
+  isPinned: boolean;
+  createdAt: string;
+  likeCount: number;
+  hasLiked: boolean;
+  comments: ChurchPostCommentItem[];
+}
+
 export interface Permissions {
   canAccessAdmin: boolean;
   canManageChurch: boolean;

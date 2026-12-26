@@ -65,6 +65,7 @@ export default async function ChurchPortalPage({
     bookings,
     featureRequests,
     serviceRosters,
+    churchPosts,
   ] = await Promise.all([
     prisma.churchMembership.findMany({
       where: { churchId: church.id },
@@ -215,7 +216,39 @@ export default async function ChurchPortalPage({
       orderBy: { serviceDate: "desc" },
       take: 40,
     }),
+    prisma.churchPost.findMany({
+      where: {
+        churchId: church.id,
+        ...(isAdminLeader
+          ? { status: { in: ["PUBLISHED", "PENDING_REVIEW"] } }
+          : user
+            ? {
+                OR: [
+                  { status: "PUBLISHED" },
+                  { status: "PENDING_REVIEW", authorId: user.id },
+                ],
+              }
+            : { status: "PUBLISHED" }),
+      },
+      include: {
+        author: { select: { id: true, fullName: true, avatarUrl: true } },
+        likes: { select: { userId: true } },
+        comments: {
+          include: {
+            author: { select: { id: true, fullName: true, avatarUrl: true } },
+          },
+          orderBy: { createdAt: "asc" },
+          take: 40,
+        },
+      },
+      orderBy: [{ isPinned: "desc" }, { createdAt: "desc" }],
+      take: 40,
+    }),
   ]);
+
+  const memberTitleByUserId = new Map(
+    members.map((m) => [m.userId, m.ministryTitle || m.role])
+  );
 
   const totalMap = new Map(fundTotals.map((t) => [t.fundId, t._sum.amount ?? 0]));
 
@@ -487,6 +520,30 @@ export default async function ChurchPortalPage({
         intercessors: r.intercessors,
         notes: r.notes,
         createdAt: r.createdAt.toISOString(),
+      }))}
+      initialPosts={churchPosts.map((p) => ({
+        id: p.id,
+        authorId: p.authorId,
+        authorName: p.author.fullName,
+        authorAvatarUrl: p.author.avatarUrl,
+        authorTitle: memberTitleByUserId.get(p.authorId) || null,
+        postType: p.postType,
+        content: p.content,
+        imageUrl: p.imageUrl,
+        status: p.status,
+        flagReason: p.flagReason,
+        isPinned: p.isPinned,
+        createdAt: p.createdAt.toISOString(),
+        likeCount: p.likes.length,
+        hasLiked: user ? p.likes.some((l) => l.userId === user.id) : false,
+        comments: p.comments.map((c) => ({
+          id: c.id,
+          authorId: c.authorId,
+          authorName: c.author.fullName,
+          authorAvatarUrl: c.author.avatarUrl,
+          content: c.content,
+          createdAt: c.createdAt.toISOString(),
+        })),
       }))}
     />
   );

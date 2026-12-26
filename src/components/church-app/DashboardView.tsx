@@ -27,10 +27,12 @@ import {
 import { STATUS_LABELS } from "@/lib/format";
 import { compressImageFile } from "@/lib/image-compress";
 import { ChurchEmblem } from "../ChurchEmblem";
+import { ChurchFeedSection } from "./ChurchFeedSection";
 import {
   AppScreen,
   AttendanceItem,
   ChurchInfo,
+  ChurchPostItem,
   ChurchSermonItem,
   EventItem,
   LifeGroupItem,
@@ -39,23 +41,29 @@ import {
 
 interface DashboardViewProps {
   church: ChurchInfo;
+  userId?: string | null;
   userName: string;
+  userAvatarUrl?: string | null;
   isSignedIn: boolean;
   isMember: boolean;
   refLeaderId?: string | null;
   canAccessAdmin: boolean;
   canManageChurch: boolean;
   canManageFinance: boolean;
+  canPostLive: boolean;
   hasLiveSermons: boolean;
   members: MemberItem[];
   groups: LifeGroupItem[];
   attendance: AttendanceItem[];
   events: EventItem[];
   sermons: ChurchSermonItem[];
+  posts: ChurchPostItem[];
   latestAttendanceCount: number;
   onNavigate: (screen: AppScreen) => void;
   onOpenPendingApprovals?: () => void;
   onBannerUpdated?: (bannerUrl: string | null) => void;
+  onPostsChange: (next: ChurchPostItem[]) => void;
+  onLiveSermonCreated: (sermon: ChurchSermonItem) => void;
 }
 
 function getDaysUntilBirthday(birthdayStr: string | null): {
@@ -113,23 +121,29 @@ function getDaysUntilBirthday(birthdayStr: string | null): {
 
 export function DashboardView({
   church,
+  userId = null,
   userName,
+  userAvatarUrl = null,
   isSignedIn,
   isMember,
   refLeaderId,
   canAccessAdmin,
   canManageChurch,
   canManageFinance,
+  canPostLive,
   hasLiveSermons,
   members,
   groups,
   attendance,
   events,
   sermons,
+  posts,
   latestAttendanceCount,
   onNavigate,
   onOpenPendingApprovals,
   onBannerUpdated,
+  onPostsChange,
+  onLiveSermonCreated,
 }: DashboardViewProps) {
   const [uploadingCover, setUploadingCover] = useState(false);
 
@@ -297,35 +311,6 @@ export function DashboardView({
         </div>
       )}
 
-      {/* LIVE SERVICE PULSING BANNER */}
-      {hasLiveSermons && liveSermon && (
-        <button
-          onClick={() => onNavigate("sermons")}
-          className="flex w-full items-center justify-between gap-3 rounded-2xl border border-rose-500/60 bg-gradient-to-r from-rose-600/30 via-rose-500/20 to-[#141821] p-4 text-left shadow-lg transition hover:brightness-110"
-        >
-          <div className="flex items-center gap-3 min-w-0">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-500 text-white shadow-md">
-              <Radio className="h-5 w-5 animate-pulse" />
-            </span>
-            <div className="min-w-0">
-              <p className="flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider text-rose-300">
-                <span className="h-2 w-2 rounded-full bg-rose-400 animate-ping" />
-                LIVE SERVICE NOW • WATCH INSIDE APP
-              </p>
-              <p className="truncate text-sm font-extrabold text-white">
-                {liveSermon.title}
-              </p>
-              <p className="truncate text-[11px] text-slate-300">
-                Speaker: {liveSermon.speaker}
-              </p>
-            </div>
-          </div>
-          <span className="shrink-0 rounded-xl bg-rose-500 px-3 py-1.5 text-[11px] font-extrabold text-white">
-            Watch →
-          </span>
-        </button>
-      )}
-
       {/* PASTOR PENDING APPROVAL ALERT BANNER */}
       {canManageChurch && pendingApprovals.length > 0 && (
         <button
@@ -433,6 +418,25 @@ export function DashboardView({
           </div>
         </div>
       </div>
+
+      {/* FACEBOOK-STYLE CHURCH FEED + EMBEDDED LIVE SERVICE PLAYER */}
+      <ChurchFeedSection
+        churchSlug={church.slug}
+        churchName={church.name}
+        primaryColor={church.primaryColor}
+        currentUserId={userId}
+        currentUserName={userName}
+        currentUserAvatar={userAvatarUrl}
+        isMember={isMember}
+        canModerate={canAccessAdmin}
+        canGoLive={canPostLive}
+        hasLiveSermons={hasLiveSermons}
+        liveSermon={liveSermon}
+        posts={posts}
+        onPostsChange={onPostsChange}
+        onLiveSermonCreated={onLiveSermonCreated}
+        onNavigate={onNavigate}
+      />
 
       {/* 4 Vibrant KPI Stat Cards (2x2 Grid) */}
       <div className="grid grid-cols-2 gap-3.5">

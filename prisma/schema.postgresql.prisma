@@ -30,6 +30,9 @@ model User {
   verifiedDonations Donation[]          @relation("DonationVerifier")
   recordedExpenses  Expense[]           @relation("ExpenseRecorder")
   devotionals       Devotional[]
+  churchPosts       ChurchPost[]
+  churchPostLikes   ChurchPostLike[]
+  churchPostComments ChurchPostComment[]
   auditLogs         AuditLog[]
 }
 
@@ -98,6 +101,7 @@ model Church {
   sermons            ChurchSermon[]
   pastoralBookings   PastoralBooking[]
   serviceRosters     ServiceRoster[]
+  churchPosts        ChurchPost[]
   auditLogs          AuditLog[]
 }
 
@@ -489,6 +493,55 @@ model ServiceRoster {
   church Church @relation(fields: [churchId], references: [id], onDelete: Cascade)
 
   @@index([churchId, serviceDate])
+}
+
+model ChurchPost {
+  id         String   @id @default(cuid())
+  churchId   String
+  authorId   String
+  // GENERAL | TESTIMONY | PRAYER | VERSE | LIVE
+  postType   String   @default("GENERAL")
+  content    String
+  imageUrl   String?
+  // PUBLISHED | PENDING_REVIEW | REMOVED
+  status     String   @default("PUBLISHED")
+  flagReason String?
+  isPinned   Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  church   Church              @relation(fields: [churchId], references: [id], onDelete: Cascade)
+  author   User                @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  likes    ChurchPostLike[]
+  comments ChurchPostComment[]
+
+  @@index([churchId, status, createdAt])
+}
+
+model ChurchPostLike {
+  id        String   @id @default(cuid())
+  postId    String
+  userId    String
+  createdAt DateTime @default(now())
+
+  post ChurchPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, userId])
+  @@index([postId])
+}
+
+model ChurchPostComment {
+  id        String   @id @default(cuid())
+  postId    String
+  authorId  String
+  content   String
+  createdAt DateTime @default(now())
+
+  post   ChurchPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  author User       @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([postId, createdAt])
 }
 
 model AuditLog {
