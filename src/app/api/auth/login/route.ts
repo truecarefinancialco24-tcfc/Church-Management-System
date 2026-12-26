@@ -3,9 +3,15 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { createSession, verifyPassword } from "@/lib/auth";
 import { checkRateLimit, resetRateLimit } from "@/lib/rate-limit";
+import {
+  isEmailIdentifier,
+  normalizePhoneNumber,
+  phoneLookupVariants,
+} from "@/lib/sms";
 
 const loginSchema = z.object({
-  email: z.string().trim().email().toLowerCase(),
+  identifier: z.string().trim().min(3).optional(),
+  email: z.string().trim().min(3).optional(),
   password: z.string().min(1),
 });
 
@@ -14,14 +20,23 @@ export async function POST(request: Request) {
     const body = await request.json();
     const parsed = loginSchema.safeParse(body);
 
-    if (!parsed.success) {
+    const rawIdentifier = (
+      parsed.success ? parsed.data.identifier || parsed.data.email || "" : ""
+    ).trim();
+
+    if (!parsed.success || !rawIdentifier) {
       return NextResponse.json(
-        { error: "Please enter a valid email and password." },
+        { error: "Please enter your email or mobile number and password." },
         { status: 400 }
       );
     }
 
-    const rateKey = `login:${parsed.data.email}`;
+    const isEmail = isEmailIdentifier(rawIdentifier);
+    const normalizedKey = isEmail
+      ? rawIdentifier.toLowerCase()
+      : normalizePhoneNumber(rawIdentifier) || rawIdentifier.toLowerCase();
+
+    const rateKey = `login:${normalizedKey}`;
     const limit = checkRateLimit(rateKey, 10, 15 * 60 * 1000);
     if (!limit.allowed) {
       return NextResponse.json(
@@ -34,13 +49,23 @@ export async function POST(request: Request) {
       );
     }
 
-    const user = await prisma.user.findUnique({
-      where: { email: parsed.data.email },
-    });
+    let user = null;
+    if (isEmail) {
+      user = await prisma.user.findUnique({
+        where: { email: rawIdentifier.toLowerCase() },
+      });
+    } else {
+      const variants = phoneLookupVariants(rawIdentifier);
+      if (variants.length > 0) {
+        user = await prisma.user.findFirst({
+          where: { phone: { in: variants } },
+        });
+      }
+    }
 
     if (!user) {
       return NextResponse.json(
-        { error: "Invalid email or password." },
+        { error: "Invalid email/phone or password." },
         { status: 401 }
       );
     }
@@ -48,7 +73,7 @@ export async function POST(request: Request) {
     const valid = await verifyPassword(parsed.data.password, user.passwordHash);
     if (!valid) {
       return NextResponse.json(
-        { error: "Invalid email or password." },
+        { error: "Invalid email/phone or password." },
         { status: 401 }
       );
     }

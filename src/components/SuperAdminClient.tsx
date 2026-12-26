@@ -18,6 +18,7 @@ import {
   Loader2,
   Mail,
   MessageSquarePlus,
+  Phone,
   RotateCcw,
   Search,
   Send,
@@ -30,6 +31,7 @@ import {
   XCircle,
 } from "lucide-react";
 import type { MailerStatus } from "@/lib/mailer";
+import type { SmsGatewayStatus } from "@/lib/sms";
 import {
   CUSTOM_MODULE_CATALOG,
   CustomModuleKey,
@@ -37,7 +39,12 @@ import {
   parseCustomModules,
 } from "@/lib/custom-modules";
 import { buildPlans, getSubscriptionLifecycle } from "@/lib/plans";
-import { formatCurrency, formatDate, formatDateTime } from "@/lib/format";
+import {
+  formatCurrency,
+  formatDate,
+  formatDateTime,
+  formatDisplayEmail,
+} from "@/lib/format";
 import { ChurchEmblem } from "./ChurchEmblem";
 import { ChangePasswordCard } from "./ChangePasswordCard";
 import { PlatformPaymentSettings } from "./church-app/types";
@@ -125,6 +132,7 @@ interface SuperAdminClientProps {
   adminUser: { id: string; fullName: string; email: string };
   isUsingDefaultPassword?: boolean;
   mailerStatus: MailerStatus;
+  smsStatus: SmsGatewayStatus;
   totalUsers: number;
   initialUsers: SuperUser[];
   initialChurches: SuperChurch[];
@@ -137,6 +145,7 @@ export function SuperAdminClient({
   adminUser,
   isUsingDefaultPassword = false,
   mailerStatus,
+  smsStatus,
   totalUsers,
   initialUsers,
   initialChurches,
@@ -1319,9 +1328,19 @@ export function SuperAdminClient({
                             </div>
                           </td>
                           <td className="py-3.5 pr-4">
-                            <p className="font-mono text-slate-200">{u.email}</p>
+                            {formatDisplayEmail(u.email) ? (
+                              <p className="font-mono text-slate-200">
+                                {formatDisplayEmail(u.email)}
+                              </p>
+                            ) : (
+                              <p className="text-[11px] italic text-slate-500">
+                                Phone-only account
+                              </p>
+                            )}
                             {u.phone && (
-                              <p className="text-[11px] text-slate-400">{u.phone}</p>
+                              <p className="font-mono text-[11px] text-[#e5b454]">
+                                {u.phone}
+                              </p>
                             )}
                           </td>
                           <td className="py-3.5 pr-4">
@@ -1933,6 +1952,50 @@ export function SuperAdminClient({
                 )}
                 Send Test Email to {adminProfile.email}
               </button>
+            </div>
+
+            {/* Phone SMS OTP Gateway Card */}
+            <div className="rounded-3xl border border-white/10 bg-[#141821] p-6 space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h3 className="flex items-center gap-2 text-base font-bold text-white">
+                    <Phone className="h-4 w-4 text-emerald-400" />
+                    Phone SMS OTP Gateway ({smsStatus.configured ? smsStatus.provider : "Optional Add-On"})
+                  </h3>
+                  <p className="mt-1 text-xs text-slate-400">
+                    Enables automatic 6-digit SMS verification codes when members sign up or reset passwords using their mobile number (<code className="text-slate-200">09XX-XXX-XXXX</code>).
+                  </p>
+                </div>
+                <span
+                  className={`rounded-full px-3 py-1 text-[10px] font-extrabold uppercase ${
+                    smsStatus.configured
+                      ? "bg-emerald-500/20 text-emerald-300"
+                      : "bg-white/10 text-slate-300"
+                  }`}
+                >
+                  {smsStatus.configured ? `${smsStatus.provider} Connected` : "Not Connected Yet"}
+                </span>
+              </div>
+
+              {!smsStatus.configured && (
+                <div className="rounded-2xl border border-white/10 bg-[#0b0e15] p-3.5 text-xs text-slate-300 space-y-1.5">
+                  <p className="font-bold text-[#e5b454]">
+                    Plug-and-Play SMS Options (add 1 Secret in Cloudflare Workers):
+                  </p>
+                  <p>
+                    • <strong>Option 1 — Semaphore PH (Globe/Smart/DITO):</strong> Add secret{" "}
+                    <code className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-white">SEMAPHORE_API_KEY</code> (~₱0.50/SMS, reliable Philippine delivery).
+                  </p>
+                  <p>
+                    • <strong>Option 2 — Android Unli-Text SMS Gateway (Free/Unli):</strong> Add secret{" "}
+                    <code className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-white">SMS_WEBHOOK_URL</code> (and optional{" "}
+                    <code className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-white">SMS_WEBHOOK_SECRET</code>).
+                  </p>
+                  <p className="text-[11px] text-slate-400">
+                    Note: Members can already sign up &amp; sign in with Phone Number today; adding an SMS Gateway turns on automatic 6-digit SMS OTP verification instantly.
+                  </p>
+                </div>
+              )}
             </div>
 
             {/* Update Super Admin Email & Name */}

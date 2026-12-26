@@ -92,7 +92,12 @@ export const LIFE_GROUP_CATEGORY_LABELS: Record<string, string> = Object.fromEnt
 
 export function formatDisplayEmail(email?: string | null): string {
   if (!email) return "";
-  if (email.endsWith("@noemail.churchone.local")) return "";
+  if (
+    email.endsWith("@noemail.churchone.local") ||
+    email.endsWith("@phone.churchone.local")
+  ) {
+    return "";
+  }
   return email;
 }
 

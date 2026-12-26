@@ -4,9 +4,15 @@ import { prisma } from "@/lib/prisma";
 import { hashPassword } from "@/lib/auth";
 import { hashOtpCode } from "@/lib/mailer";
 import { checkRateLimit } from "@/lib/rate-limit";
+import {
+  isEmailIdentifier,
+  normalizePhoneNumber,
+  phoneLookupVariants,
+} from "@/lib/sms";
 
 const resetSchema = z.object({
-  email: z.string().trim().email("Valid email address is required"),
+  identifier: z.string().trim().min(3).optional(),
+  email: z.string().trim().min(3).optional(),
   code: z
     .string()
     .trim()
@@ -34,17 +40,36 @@ export async function POST(request: Request) {
 
     const body = await request.json();
     const parsed = resetSchema.safeParse(body);
-    if (!parsed.success) {
+    const rawIdentifier = (
+      parsed.success ? parsed.data.identifier || parsed.data.email || "" : ""
+    ).trim();
+
+    if (!parsed.success || !rawIdentifier) {
       return NextResponse.json(
-        { error: parsed.error.issues[0]?.message ?? "Invalid input" },
+        {
+          error:
+            (!parsed.success && parsed.error.issues[0]?.message) ||
+            "Valid email or mobile number and 6-digit OTP are required.",
+        },
         { status: 400 }
       );
     }
 
-    const email = parsed.data.email.toLowerCase();
+    const isEmail = isEmailIdentifier(rawIdentifier);
+    const targetKey = isEmail
+      ? rawIdentifier.toLowerCase()
+      : normalizePhoneNumber(rawIdentifier);
+
+    if (!targetKey) {
+      return NextResponse.json(
+        { error: "Invalid email or mobile number." },
+        { status: 400 }
+      );
+    }
+
     const latestOtp = await prisma.emailOtp.findFirst({
       where: {
-        email,
+        email: targetKey,
         purpose: "PASSWORD_RESET",
         usedAt: null,
       },
@@ -69,27 +94,30 @@ export async function POST(request: Request) {
       );
     }
 
-    const candidateHash = await hashOtpCode(email, parsed.data.code);
+    const candidateHash = await hashOtpCode(targetKey, parsed.data.code);
     if (candidateHash !== latestOtp.codeHash) {
       await prisma.emailOtp.update({
         where: { id: latestOtp.id },
         data: { attempts: { increment: 1 } },
       });
       return NextResponse.json(
-        { error: "Incorrect 6-digit OTP code. Please double-check your email." },
+        { error: "Incorrect 6-digit OTP code. Please double-check your message." },
         { status: 400 }
       );
     }
 
-    const user = await prisma.user.findUnique({
-      where: { email },
-      select: { id: true },
-    });
+    const user = isEmail
+      ? await prisma.user.findUnique({
+          where: { email: targetKey },
+          select: { id: true },
+        })
+      : await prisma.user.findFirst({
+          where: { phone: { in: phoneLookupVariants(targetKey) } },
+          select: { id: true },
+        });
+
     if (!user) {
-      return NextResponse.json(
-        { error: "Account not found." },
-        { status: 404 }
-      );
+      return NextResponse.json({ error: "Account not found." }, { status: 404 });
     }
 
     const newHash = await hashPassword(parsed.data.newPassword);

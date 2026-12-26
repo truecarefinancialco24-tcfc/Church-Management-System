@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentUser, verifyPassword } from "@/lib/auth";
 import { parseCustomModules } from "@/lib/custom-modules";
 import { getMailerStatus } from "@/lib/mailer";
+import { getSmsStatus } from "@/lib/sms";
 import { SuperAdminClient } from "@/components/SuperAdminClient";
 
 export const dynamic = "force-dynamic";
@@ -92,6 +93,7 @@ export default async function SuperAdminPage() {
       adminUser={{ id: user.id, fullName: user.fullName, email: user.email }}
       isUsingDefaultPassword={isUsingDefaultPassword}
       mailerStatus={getMailerStatus()}
+      smsStatus={getSmsStatus()}
       totalUsers={totalUsers}
       initialUsers={platformUsers.map((u) => ({
         id: u.id,
