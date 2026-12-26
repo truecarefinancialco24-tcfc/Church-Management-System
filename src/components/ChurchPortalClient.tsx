@@ -5,11 +5,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
+  Award,
   BarChart3,
   Bell,
   BookOpen,
   Calendar,
   CalendarCheck,
+  CalendarDays,
   ClipboardCheck,
   Crown,
   HandHeart,
@@ -47,6 +49,8 @@ import { AccountStatusScreen } from "./church-app/AccountStatusScreen";
 import { SermonsView } from "./church-app/SermonsView";
 import { BookingsView } from "./church-app/BookingsView";
 import { FeatureRequestView } from "./church-app/FeatureRequestView";
+import { RosterView } from "./church-app/RosterView";
+import { CertificatesView } from "./church-app/CertificatesView";
 import {
   AnnouncementItem,
   AppScreen,
@@ -66,6 +70,7 @@ import {
   Permissions,
   PlatformPaymentSettings,
   PrayerItem,
+  ServiceRosterItem,
   SubscriptionRecordItem,
 } from "./church-app/types";
 
@@ -99,6 +104,7 @@ interface ChurchPortalClientProps {
   initialSermons: ChurchSermonItem[];
   initialBookings: PastoralBookingItem[];
   initialFeatureRequests: FeatureRequestItem[];
+  initialRosters: ServiceRosterItem[];
 }
 
 export function ChurchPortalClient({
@@ -124,6 +130,7 @@ export function ChurchPortalClient({
   initialSermons,
   initialBookings,
   initialFeatureRequests,
+  initialRosters,
 }: ChurchPortalClientProps) {
   const router = useRouter();
   const [church, setChurch] = useState(initialChurch);
@@ -144,6 +151,7 @@ export function ChurchPortalClient({
   const [sermons, setSermons] = useState(initialSermons);
   const [bookings, setBookings] = useState(initialBookings);
   const [featureRequests, setFeatureRequests] = useState(initialFeatureRequests);
+  const [rosters, setRosters] = useState(initialRosters);
 
   const planTier = normalizePlanTier(church.planTier);
   const activePlan = getPlan(planTier);
@@ -271,6 +279,7 @@ export function ChurchPortalClient({
       badge: activePlan.features.attendance ? undefined : "ADV",
     },
     { id: "events", label: "Events & Goals", icon: Calendar },
+    { id: "roster", label: "Service Roster", icon: CalendarDays },
     {
       id: "sermons",
       label: "Live & Recordings",
@@ -310,6 +319,11 @@ export function ChurchPortalClient({
     ...(permissions.canAccessAdmin
       ? [
           {
+            id: "certificates" as AppScreen,
+            label: "Certificates",
+            icon: Award,
+          },
+          {
             id: "requests" as AppScreen,
             label: "Custom Add-Ons",
             icon: MessageSquarePlus,
@@ -339,7 +353,9 @@ export function ChurchPortalClient({
     screen === "security" ||
     screen === "sermons" ||
     screen === "bookings" ||
-    screen === "requests";
+    screen === "requests" ||
+    screen === "roster" ||
+    screen === "certificates";
 
   return (
     <div className="min-h-screen bg-[#090b10] text-slate-100">
@@ -564,11 +580,13 @@ export function ChurchPortalClient({
                 isSignedIn={Boolean(user)}
                 isMember={Boolean(membership)}
                 refLeaderId={refLeaderId}
+                canAccessAdmin={permissions.canAccessAdmin}
                 canManageChurch={permissions.canManageChurch}
                 canManageFinance={permissions.canManageFinance}
                 hasLiveSermons={hasLiveSermons}
                 members={members}
                 groups={groups}
+                attendance={attendance}
                 events={events}
                 sermons={sermons}
                 latestAttendanceCount={latestAttendanceCount}
@@ -732,6 +750,25 @@ export function ChurchPortalClient({
                 canManage={permissions.canAccessAdmin}
                 onNavigate={setScreen}
                 onBookingsChange={setBookings}
+              />
+            )}
+
+            {screen === "roster" && (
+              <RosterView
+                church={church}
+                rosters={rosters}
+                members={members}
+                canManage={permissions.canAccessAdmin}
+                onNavigate={setScreen}
+                onRostersChange={setRosters}
+              />
+            )}
+
+            {screen === "certificates" && permissions.canAccessAdmin && (
+              <CertificatesView
+                church={church}
+                members={members}
+                onNavigate={setScreen}
               />
             )}
 

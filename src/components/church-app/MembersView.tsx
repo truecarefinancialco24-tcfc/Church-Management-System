@@ -12,6 +12,7 @@ import {
   Loader2,
   Mail,
   MapPin,
+  Pencil,
   Phone,
   Plus,
   Search,
@@ -101,6 +102,7 @@ export function MembersView({
   const [newName, setNewName] = useState("");
   const [newEmail, setNewEmail] = useState("");
   const [newPhone, setNewPhone] = useState("");
+  const [newBirthday, setNewBirthday] = useState("");
   const [newRole, setNewRole] = useState<"MEMBER" | "LEADER" | "TREASURER" | "ADMIN">(
     "MEMBER"
   );
@@ -115,6 +117,23 @@ export function MembersView({
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [savingNew, setSavingNew] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // Edit Member & Transfer Leader modal state
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [editName, setEditName] = useState("");
+  const [editPhone, setEditPhone] = useState("");
+  const [editBirthday, setEditBirthday] = useState("");
+  const [editAddress, setEditAddress] = useState("");
+  const [editMinistryTitle, setEditMinistryTitle] = useState("Member");
+  const [editStatus, setEditStatus] = useState("ACTIVE");
+  const [editAgeGroup, setEditAgeGroup] = useState("ADULT");
+  const [editMinistryTeam, setEditMinistryTeam] = useState("");
+  const [editGroupId, setEditGroupId] = useState("");
+  const [editInvitedById, setEditInvitedById] = useState("");
+  const [editRole, setEditRole] = useState<string>("MEMBER");
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [editNotice, setEditNotice] = useState<string | null>(null);
 
   const memberById = new Map(members.map((m) => [m.id, m]));
   const selectedMember = selectedId ? memberById.get(selectedId) || null : null;
@@ -219,6 +238,7 @@ export function MembersView({
           fullName: newName,
           email: newEmail.trim() || undefined,
           phone: newPhone.trim() || undefined,
+          birthday: newBirthday.trim() || undefined,
           role: canAssignHighRoles ? newRole : "MEMBER",
           ministryTitle: newMinistryTitle || undefined,
           memberStatus: newStatus,
@@ -266,6 +286,7 @@ export function MembersView({
         setNewName("");
         setNewEmail("");
         setNewPhone("");
+        setNewBirthday("");
         setNewMinistry("");
         setNewMinistryTitle("Member");
         setNewRole("MEMBER");
@@ -278,6 +299,94 @@ export function MembersView({
       }
     } finally {
       setSavingNew(false);
+    }
+  }
+
+  function openEditModal(member: MemberItem) {
+    setEditName(member.fullName);
+    setEditPhone(member.phone || "");
+    setEditBirthday(member.birthday || "");
+    setEditAddress(member.address || "");
+    setEditMinistryTitle(member.ministryTitle || "Member");
+    setEditStatus(member.memberStatus || "ACTIVE");
+    setEditAgeGroup(member.ageGroup || "ADULT");
+    setEditMinistryTeam(member.ministryTeam || "");
+    setEditGroupId(member.lifeGroups[0]?.id || "");
+    setEditInvitedById(member.invitedByMembershipId || "");
+    setEditRole(member.role);
+    setEditError(null);
+    setShowEditModal(true);
+  }
+
+  async function handleSaveEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedMember) return;
+    setSavingEdit(true);
+    setEditError(null);
+    try {
+      const payload: Record<string, unknown> = {
+        membershipId: selectedMember.id,
+        fullName: editName.trim(),
+        phone: editPhone.trim() || null,
+        birthday: editBirthday.trim() || null,
+        address: editAddress.trim() || null,
+        ministryTitle: editMinistryTitle || null,
+        memberStatus: editStatus,
+        ageGroup: editAgeGroup,
+        ministryTeam: editMinistryTeam.trim() || null,
+        lifeGroupId: editGroupId || null,
+        invitedByMembershipId: editInvitedById || null,
+      };
+      if (canAssignHighRoles && editRole !== selectedMember.role) {
+        payload.role = editRole;
+      }
+
+      const res = await fetch(`/api/churches/${churchSlug}/members`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setEditError(data.error || "Could not update member profile.");
+      } else if (data.member) {
+        const m = data.member;
+        onMembersChange(
+          members.map((item) =>
+            item.id === selectedMember.id
+              ? {
+                  ...item,
+                  fullName: m.user.fullName,
+                  phone: m.user.phone,
+                  avatarUrl: m.user.avatarUrl || item.avatarUrl,
+                  role: m.role,
+                  ministryTitle: m.ministryTitle || null,
+                  memberStatus: m.memberStatus,
+                  ageGroup: m.ageGroup,
+                  birthday: m.birthday || null,
+                  address: m.address || null,
+                  ministryTeam: m.ministryTeam || null,
+                  invitedByMembershipId: m.invitedByMembershipId || null,
+                  lifeGroups: (m.lifeGroupLinks || []).map(
+                    (l: {
+                      lifeGroup: {
+                        id: string;
+                        name: string;
+                        color: string;
+                        category: string;
+                      };
+                    }) => l.lifeGroup
+                  ),
+                }
+              : item
+          )
+        );
+        setShowEditModal(false);
+        setEditNotice("Member profile & leader assignment updated!");
+        setTimeout(() => setEditNotice(null), 3500);
+      }
+    } finally {
+      setSavingEdit(false);
     }
   }
 
@@ -298,7 +407,7 @@ export function MembersView({
 
     return (
       <div className="space-y-5">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <button
             onClick={() => setSelectedId(null)}
             className="inline-flex items-center gap-1.5 text-sm font-bold text-white hover:text-[#e5b454]"
@@ -306,12 +415,29 @@ export function MembersView({
             <ArrowLeft className="h-4 w-4 text-[#e5b454]" />
             Member Profile
           </button>
-          <span className="rounded-full bg-[#e5b454]/15 px-3 py-1 text-[11px] font-bold text-[#e5b454]">
-            {selectedMember.ministryTitle ||
-              ROLE_LABELS[selectedMember.role] ||
-              selectedMember.role}
-          </span>
+          <div className="flex items-center gap-2">
+            {canManage && (
+              <button
+                onClick={() => openEditModal(selectedMember)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#e5b454] px-3 py-1.5 text-[11px] font-extrabold text-[#090b10] hover:brightness-110"
+              >
+                <Pencil className="h-3.5 w-3.5" />
+                Edit / Transfer
+              </button>
+            )}
+            <span className="rounded-full bg-[#e5b454]/15 px-3 py-1 text-[11px] font-bold text-[#e5b454]">
+              {selectedMember.ministryTitle ||
+                ROLE_LABELS[selectedMember.role] ||
+                selectedMember.role}
+            </span>
+          </div>
         </div>
+
+        {editNotice && (
+          <div className="rounded-2xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-2.5 text-xs font-bold text-emerald-300">
+            {editNotice}
+          </div>
+        )}
 
         {/* Avatar & Summary */}
         <div className="rounded-3xl border border-white/10 bg-[#141821] p-5">
@@ -551,6 +677,227 @@ export function MembersView({
             )}
           </div>
         )}
+
+        {/* Edit Member Profile & Transfer Leader Modal */}
+        {showEditModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+            <div className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-3xl border border-white/10 bg-[#121620] p-6">
+              <div className="mb-4 flex items-center justify-between">
+                <h3 className="text-base font-bold text-white">
+                  Edit Profile &amp; Transfer Leader
+                </h3>
+                <button
+                  onClick={() => setShowEditModal(false)}
+                  className="rounded-lg p-1 text-slate-400 hover:bg-white/10"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {editError && (
+                <div className="mb-3 rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-300">
+                  {editError}
+                </div>
+              )}
+
+              <form onSubmit={handleSaveEdit} className="space-y-3">
+                <div>
+                  <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
+                    Full Name *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
+                    className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3.5 py-2 text-xs text-white outline-none focus:border-[#e5b454]"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
+                      Phone Number
+                    </label>
+                    <input
+                      type="tel"
+                      value={editPhone}
+                      onChange={(e) => setEditPhone(e.target.value)}
+                      placeholder="09XX-XXX-XXXX"
+                      className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3 py-2 text-xs text-white outline-none focus:border-[#e5b454]"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
+                      Birthday (for Alerts)
+                    </label>
+                    <input
+                      type="date"
+                      value={editBirthday}
+                      onChange={(e) => setEditBirthday(e.target.value)}
+                      className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3 py-2 text-xs text-white outline-none focus:border-[#e5b454]"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
+                    Home Address (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={editAddress}
+                    onChange={(e) => setEditAddress(e.target.value)}
+                    placeholder="Barangay / City"
+                    className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3 py-2 text-xs text-white outline-none focus:border-[#e5b454]"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
+                      Ministry Position
+                    </label>
+                    <select
+                      value={editMinistryTitle}
+                      onChange={(e) => setEditMinistryTitle(e.target.value)}
+                      className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3 py-2 text-xs text-white"
+                    >
+                      {MINISTRY_TITLES.map((t) => (
+                        <option key={t} value={t}>
+                          {t}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
+                      Age Group
+                    </label>
+                    <select
+                      value={editAgeGroup}
+                      onChange={(e) => setEditAgeGroup(e.target.value)}
+                      className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3 py-2 text-xs text-white"
+                    >
+                      <option value="ADULT">Adult</option>
+                      <option value="YOUNG_PRO">Young Professional</option>
+                      <option value="YOUTH">Youth</option>
+                      <option value="KIDS">Kids</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
+                      Member Status
+                    </label>
+                    <select
+                      value={editStatus}
+                      onChange={(e) => setEditStatus(e.target.value)}
+                      className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3 py-2 text-xs text-white"
+                    >
+                      <option value="ACTIVE">Active</option>
+                      <option value="NEW_BELIEVER">New Believer</option>
+                      <option value="FIRST_TIMER">First Timer</option>
+                      <option value="IN_DISCIPLESHIP">In Discipleship</option>
+                      <option value="LEADER">Leader</option>
+                      <option value="WORKER">Worker</option>
+                      <option value="VOLUNTEER">Volunteer</option>
+                      <option value="INACTIVE">Inactive</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
+                      Ministry Team
+                    </label>
+                    <input
+                      type="text"
+                      value={editMinistryTeam}
+                      onChange={(e) => setEditMinistryTeam(e.target.value)}
+                      placeholder="e.g., Worship, Media"
+                      className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3 py-2 text-xs text-white outline-none focus:border-[#e5b454]"
+                    />
+                  </div>
+                </div>
+
+                {/* Transfer Leader / Discipler */}
+                <div className="rounded-2xl border border-emerald-500/25 bg-emerald-500/5 p-3 space-y-2.5">
+                  <p className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-300">
+                    Transfer Life Group / Under Leader
+                  </p>
+                  <div>
+                    <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
+                      Assigned Leader / Discipler (Downline)
+                    </label>
+                    <select
+                      value={editInvitedById}
+                      onChange={(e) => setEditInvitedById(e.target.value)}
+                      className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3 py-2 text-xs text-white"
+                    >
+                      <option value="">Direct Church Member (No specific leader)</option>
+                      {members
+                        .filter((m) => m.id !== selectedMember.id)
+                        .map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.fullName} ({m.ministryTitle || ROLE_LABELS[m.role] || m.role})
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
+                      Primary Life Group
+                    </label>
+                    <select
+                      value={editGroupId}
+                      onChange={(e) => setEditGroupId(e.target.value)}
+                      className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3 py-2 text-xs text-white"
+                    >
+                      <option value="">Not assigned to a Life Group</option>
+                      {groups.map((g) => (
+                        <option key={g.id} value={g.id}>
+                          {g.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {/* System Access Role (Owner/Admin only) */}
+                {canAssignHighRoles && selectedMember.role !== "OWNER" && (
+                  <div>
+                    <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
+                      App Access Permission
+                    </label>
+                    <select
+                      value={editRole}
+                      onChange={(e) => setEditRole(e.target.value)}
+                      className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3 py-2 text-xs text-white"
+                    >
+                      <option value="MEMBER">Member (Standard Access)</option>
+                      <option value="LEADER">Leader (Downline &amp; Groups — No Finances)</option>
+                      {isOwner && (
+                        <option value="TREASURER">Finance Team (Treasury &amp; Reports)</option>
+                      )}
+                      <option value="ADMIN">Church Admin (Full Management)</option>
+                    </select>
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={savingEdit}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#e5b454] py-3 text-sm font-extrabold text-[#090b10]"
+                >
+                  {savingEdit && <Loader2 className="h-4 w-4 animate-spin" />}
+                  Save Profile Changes
+                </button>
+              </form>
+            </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -764,6 +1111,18 @@ export function MembersView({
                   onChange={(e) => setNewPhone(e.target.value)}
                   placeholder="Phone Number (Optional)"
                   className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3.5 py-2.5 text-xs text-white outline-none focus:border-[#e5b454]"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
+                  Birthday (Optional — enables Birthday Alerts)
+                </label>
+                <input
+                  type="date"
+                  value={newBirthday}
+                  onChange={(e) => setNewBirthday(e.target.value)}
+                  className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3.5 py-2 text-xs text-white outline-none focus:border-[#e5b454]"
                 />
               </div>
 

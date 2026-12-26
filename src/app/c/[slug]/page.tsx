@@ -64,6 +64,7 @@ export default async function ChurchPortalPage({
     sermons,
     bookings,
     featureRequests,
+    serviceRosters,
   ] = await Promise.all([
     prisma.churchMembership.findMany({
       where: { churchId: church.id },
@@ -202,6 +203,11 @@ export default async function ChurchPortalPage({
           orderBy: { createdAt: "desc" },
         })
       : Promise.resolve([]),
+    prisma.serviceRoster.findMany({
+      where: { churchId: church.id },
+      orderBy: { serviceDate: "desc" },
+      take: 40,
+    }),
   ]);
 
   const totalMap = new Map(fundTotals.map((t) => [t.fundId, t._sum.amount ?? 0]));
@@ -449,6 +455,20 @@ export default async function ChurchPortalPage({
         budgetNote: r.budgetNote,
         status: r.status,
         adminReply: r.adminReply,
+        createdAt: r.createdAt.toISOString(),
+      }))}
+      initialRosters={serviceRosters.map((r) => ({
+        id: r.id,
+        serviceDate: r.serviceDate,
+        serviceTitle: r.serviceTitle,
+        preacher: r.preacher,
+        worshipLeader: r.worshipLeader,
+        musicians: r.musicians,
+        ushers: r.ushers,
+        mediaSound: r.mediaSound,
+        kidsMinistry: r.kidsMinistry,
+        intercessors: r.intercessors,
+        notes: r.notes,
         createdAt: r.createdAt.toISOString(),
       }))}
     />

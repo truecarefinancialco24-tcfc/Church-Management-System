@@ -95,6 +95,7 @@ model Church {
   featureRequests    FeatureRequest[]
   sermons            ChurchSermon[]
   pastoralBookings   PastoralBooking[]
+  serviceRosters     ServiceRoster[]
   auditLogs          AuditLog[]
 }
 
@@ -466,6 +467,26 @@ model PastoralBooking {
   church Church @relation(fields: [churchId], references: [id], onDelete: Cascade)
 
   @@index([churchId, status, createdAt])
+}
+
+model ServiceRoster {
+  id            String   @id @default(cuid())
+  churchId      String
+  serviceDate   String
+  serviceTitle  String   @default("Sunday Worship Service")
+  preacher      String?
+  worshipLeader String?
+  musicians     String?
+  ushers        String?
+  mediaSound    String?
+  kidsMinistry  String?
+  intercessors  String?
+  notes         String?
+  createdAt     DateTime @default(now())
+
+  church Church @relation(fields: [churchId], references: [id], onDelete: Cascade)
+
+  @@index([churchId, serviceDate])
 }
 
 model AuditLog {

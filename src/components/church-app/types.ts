@@ -17,7 +17,9 @@ export type AppScreen =
   | "security"
   | "sermons"
   | "bookings"
-  | "requests";
+  | "requests"
+  | "roster"
+  | "certificates";
 
 export interface ChurchInfo {
   id: string;
@@ -243,6 +245,21 @@ export interface FeatureRequestItem {
   budgetNote: string | null;
   status: string;
   adminReply: string | null;
+  createdAt: string;
+}
+
+export interface ServiceRosterItem {
+  id: string;
+  serviceDate: string;
+  serviceTitle: string;
+  preacher: string | null;
+  worshipLeader: string | null;
+  musicians: string | null;
+  ushers: string | null;
+  mediaSound: string | null;
+  kidsMinistry: string | null;
+  intercessors: string | null;
+  notes: string | null;
   createdAt: string;
 }
 

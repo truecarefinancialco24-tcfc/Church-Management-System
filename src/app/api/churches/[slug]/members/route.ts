@@ -49,6 +49,8 @@ const createMemberSchema = z.object({
 
 const updateMemberSchema = z.object({
   membershipId: z.string().min(1),
+  fullName: z.string().trim().min(2).max(100).optional(),
+  phone: z.string().trim().max(30).nullable().optional(),
   role: z.enum(["OWNER", "ADMIN", "TREASURER", "LEADER", "MEMBER"]).optional(),
   ministryTitle: z.string().trim().max(80).nullable().optional(),
   memberStatus: z
@@ -70,6 +72,7 @@ const updateMemberSchema = z.object({
   familyName: z.string().trim().max(100).nullable().optional(),
   discipleshipStage: z.number().int().min(1).max(5).optional(),
   invitedByMembershipId: z.string().trim().max(80).nullable().optional(),
+  lifeGroupId: z.string().trim().max(80).nullable().optional(),
   avatarUrl: z.string().trim().max(260000).nullable().optional(),
 });
 
@@ -343,31 +346,83 @@ export async function PATCH(
       }
     }
 
-    if (parsed.data.avatarUrl !== undefined) {
+    if (
+      parsed.data.avatarUrl !== undefined ||
+      parsed.data.fullName !== undefined ||
+      parsed.data.phone !== undefined
+    ) {
       await prisma.user.update({
         where: { id: target.userId },
-        data: { avatarUrl: parsed.data.avatarUrl },
+        data: {
+          ...(parsed.data.avatarUrl !== undefined
+            ? { avatarUrl: parsed.data.avatarUrl }
+            : {}),
+          ...(parsed.data.fullName !== undefined
+            ? { fullName: parsed.data.fullName }
+            : {}),
+          ...(parsed.data.phone !== undefined
+            ? { phone: parsed.data.phone || null }
+            : {}),
+        },
       });
     }
+
+    // Optional Life Group transfer / assignment
+    if (parsed.data.lifeGroupId !== undefined) {
+      await prisma.lifeGroupMember.deleteMany({
+        where: { membershipId: target.id },
+      });
+      if (parsed.data.lifeGroupId) {
+        const validGroup = await prisma.lifeGroup.findFirst({
+          where: { id: parsed.data.lifeGroupId, churchId: church.id },
+          select: { id: true },
+        });
+        if (validGroup) {
+          await prisma.lifeGroupMember.create({
+            data: {
+              lifeGroupId: validGroup.id,
+              membershipId: target.id,
+            },
+          });
+        }
+      }
+    }
+
+    // Prevent self-referencing inviter cycle
+    const safeInviterId =
+      parsed.data.invitedByMembershipId !== undefined
+        ? parsed.data.invitedByMembershipId &&
+          parsed.data.invitedByMembershipId !== target.id
+          ? parsed.data.invitedByMembershipId
+          : null
+        : undefined;
 
     const updated = await prisma.churchMembership.update({
       where: { id: target.id },
       data: {
         ...(parsed.data.role ? { role: parsed.data.role } : {}),
         ...(parsed.data.ministryTitle !== undefined
-          ? { ministryTitle: parsed.data.ministryTitle }
+          ? { ministryTitle: parsed.data.ministryTitle || null }
           : {}),
         ...(parsed.data.memberStatus ? { memberStatus: parsed.data.memberStatus } : {}),
         ...(parsed.data.ageGroup ? { ageGroup: parsed.data.ageGroup } : {}),
-        ...(parsed.data.ministryTeam !== undefined ? { ministryTeam: parsed.data.ministryTeam } : {}),
-        ...(parsed.data.birthday !== undefined ? { birthday: parsed.data.birthday } : {}),
-        ...(parsed.data.address !== undefined ? { address: parsed.data.address } : {}),
-        ...(parsed.data.familyName !== undefined ? { familyName: parsed.data.familyName } : {}),
+        ...(parsed.data.ministryTeam !== undefined
+          ? { ministryTeam: parsed.data.ministryTeam || null }
+          : {}),
+        ...(parsed.data.birthday !== undefined
+          ? { birthday: parsed.data.birthday || null }
+          : {}),
+        ...(parsed.data.address !== undefined
+          ? { address: parsed.data.address || null }
+          : {}),
+        ...(parsed.data.familyName !== undefined
+          ? { familyName: parsed.data.familyName || null }
+          : {}),
         ...(parsed.data.discipleshipStage !== undefined
           ? { discipleshipStage: parsed.data.discipleshipStage }
           : {}),
-        ...(parsed.data.invitedByMembershipId !== undefined
-          ? { invitedByMembershipId: parsed.data.invitedByMembershipId }
+        ...(safeInviterId !== undefined
+          ? { invitedByMembershipId: safeInviterId }
           : {}),
       },
       include: {

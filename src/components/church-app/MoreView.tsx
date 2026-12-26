@@ -5,11 +5,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
+  Award,
   BarChart3,
   Bell,
   BookOpen,
   Building2,
   CalendarCheck,
+  CalendarDays,
   Check,
   ChevronRight,
   ClipboardCheck,
@@ -675,6 +677,22 @@ export function MoreView({
       icon: ClipboardCheck,
       onClick: () => onNavigate("attendance"),
     },
+    {
+      label: "Volunteer & Sunday Roster",
+      sub: "Preacher, Worship Leader, Musicians, Ushers & Media",
+      icon: CalendarDays,
+      onClick: () => onNavigate("roster"),
+    },
+    ...(permissions.canAccessAdmin
+      ? [
+          {
+            label: "Baptism & Dedication Certificates",
+            sub: "Printable Water Baptism, Dedication & Commissioning PDFs",
+            icon: Award,
+            onClick: () => onNavigate("certificates"),
+          },
+        ]
+      : []),
     {
       label: permissions.canManageFinance
         ? "Finances & Direct Giving"

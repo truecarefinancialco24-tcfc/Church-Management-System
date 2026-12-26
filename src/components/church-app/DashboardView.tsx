@@ -2,12 +2,15 @@
 
 import Link from "next/link";
 import {
+  AlertCircle,
   BarChart3,
+  Cake,
   Calendar,
   ClipboardCheck,
   Compass,
   Heart,
   HeartHandshake,
+  Phone,
   PlayCircle,
   Radio,
   Sparkles,
@@ -17,8 +20,10 @@ import {
   Users,
   UsersRound,
 } from "lucide-react";
+import { STATUS_LABELS } from "@/lib/format";
 import {
   AppScreen,
+  AttendanceItem,
   ChurchInfo,
   ChurchSermonItem,
   EventItem,
@@ -32,15 +37,70 @@ interface DashboardViewProps {
   isSignedIn: boolean;
   isMember: boolean;
   refLeaderId?: string | null;
+  canAccessAdmin: boolean;
   canManageChurch: boolean;
   canManageFinance: boolean;
   hasLiveSermons: boolean;
   members: MemberItem[];
   groups: LifeGroupItem[];
+  attendance: AttendanceItem[];
   events: EventItem[];
   sermons: ChurchSermonItem[];
   latestAttendanceCount: number;
   onNavigate: (screen: AppScreen) => void;
+}
+
+function getDaysUntilBirthday(birthdayStr: string | null): {
+  days: number;
+  label: string;
+} | null {
+  if (!birthdayStr) return null;
+  const trimmed = birthdayStr.trim();
+  if (!trimmed) return null;
+
+  let month: number | null = null;
+  let day: number | null = null;
+
+  // Handle YYYY-MM-DD
+  const isoMatch = trimmed.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (isoMatch) {
+    month = Number(isoMatch[2]);
+    day = Number(isoMatch[3]);
+  } else {
+    // Handle MM/DD or MM-DD
+    const mdMatch = trimmed.match(/^(\d{1,2})[/-](\d{1,2})(?:[/-]\d{2,4})?$/);
+    if (mdMatch) {
+      month = Number(mdMatch[1]);
+      day = Number(mdMatch[2]);
+    } else {
+      const parsed = new Date(trimmed);
+      if (!Number.isNaN(parsed.getTime())) {
+        month = parsed.getMonth() + 1;
+        day = parsed.getDate();
+      }
+    }
+  }
+
+  if (!month || !day || month < 1 || month > 12 || day < 1 || day > 31) {
+    return null;
+  }
+
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  let nextBday = new Date(now.getFullYear(), month - 1, day);
+  if (nextBday.getTime() < today.getTime()) {
+    nextBday = new Date(now.getFullYear() + 1, month - 1, day);
+  }
+  const diffDays = Math.round(
+    (nextBday.getTime() - today.getTime()) / (1000 * 60 * 60 * 24)
+  );
+  if (diffDays < 0 || diffDays > 14) return null;
+
+  const shortMonth = nextBday.toLocaleString("en-US", { month: "short" });
+  return {
+    days: diffDays,
+    label: `${shortMonth} ${day}`,
+  };
 }
 
 export function DashboardView({
@@ -49,11 +109,13 @@ export function DashboardView({
   isSignedIn,
   isMember,
   refLeaderId,
+  canAccessAdmin,
   canManageChurch,
   canManageFinance,
   hasLiveSermons,
   members,
   groups,
+  attendance,
   events,
   sermons,
   latestAttendanceCount,
@@ -62,6 +124,64 @@ export function DashboardView({
   const newBelieversCount = members.filter(
     (m) => m.memberStatus === "NEW_BELIEVER" || m.memberStatus === "FIRST_TIMER"
   ).length;
+
+  const memberById = new Map(members.map((m) => [m.id, m]));
+
+  // 1. Upcoming Birthdays (Next 14 Days)
+  const upcomingBirthdays = members
+    .map((m) => {
+      const info = getDaysUntilBirthday(m.birthday);
+      return info ? { member: m, ...info } : null;
+    })
+    .filter(
+      (item): item is { member: MemberItem; days: number; label: string } =>
+        item !== null
+    )
+    .sort((a, b) => a.days - b.days)
+    .slice(0, 6);
+
+  // 2. Follow-Up Alerts (Members / New Believers who missed last 2+ recorded Sundays)
+  const uniqueDates = Array.from(
+    new Set(attendance.map((a) => a.serviceDate))
+  ).sort((a, b) => b.localeCompare(a));
+  const lastTwoDates = uniqueDates.slice(0, 2);
+
+  const followUpCandidates = canAccessAdmin
+    ? members
+        .filter((m) => {
+          if (m.memberStatus === "INACTIVE") return false;
+          const isPriorityStatus =
+            m.memberStatus === "NEW_BELIEVER" ||
+            m.memberStatus === "FIRST_TIMER" ||
+            m.memberStatus === "IN_DISCIPLESHIP";
+
+          if (lastTwoDates.length >= 2) {
+            const attendedRecentTwo = attendance.some(
+              (a) =>
+                a.membershipId === m.id &&
+                a.status === "PRESENT" &&
+                lastTwoDates.includes(a.serviceDate)
+            );
+            return !attendedRecentTwo;
+          }
+          // Before 2 Sundays are logged, still flag New Believers / First Timers with 0 attendance
+          if (!isPriorityStatus) return false;
+          const hasAnyAttendance = attendance.some(
+            (a) => a.membershipId === m.id && a.status === "PRESENT"
+          );
+          return !hasAnyAttendance;
+        })
+        .sort((a, b) => {
+          const priority = (s: string) =>
+            s === "NEW_BELIEVER" || s === "FIRST_TIMER"
+              ? 0
+              : s === "IN_DISCIPLESHIP"
+                ? 1
+                : 2;
+          return priority(a.memberStatus) - priority(b.memberStatus);
+        })
+        .slice(0, 6)
+    : [];
 
   const upcomingEvents = events
     .filter(
@@ -269,6 +389,135 @@ export function DashboardView({
           <span className="text-[11px] font-bold text-slate-200">Reports</span>
         </button>
       </div>
+
+      {/* BIRTHDAY CELEBRANTS & PASTORAL FOLLOW-UP ALERTS */}
+      {(upcomingBirthdays.length > 0 || (canAccessAdmin && followUpCandidates.length > 0)) && (
+        <div className="space-y-3">
+          {upcomingBirthdays.length > 0 && (
+            <div className="rounded-3xl border border-[#e5b454]/30 bg-gradient-to-br from-[#231b0e] to-[#141821] p-4 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-[#e5b454]">
+                  <Cake className="h-4 w-4" />
+                  Upcoming Birthdays (Next 14 Days)
+                </h3>
+                <span className="rounded-full bg-[#e5b454]/15 px-2.5 py-0.5 text-[10px] font-bold text-[#e5b454]">
+                  {upcomingBirthdays.length} celebrant{upcomingBirthdays.length === 1 ? "" : "s"}
+                </span>
+              </div>
+              <div className="space-y-2">
+                {upcomingBirthdays.map(({ member, days, label }) => (
+                  <div
+                    key={member.id}
+                    className="flex items-center justify-between gap-2 rounded-2xl border border-white/5 bg-[#0b0e15]/80 px-3.5 py-2.5"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-bold text-white">
+                        {member.fullName}
+                      </p>
+                      <p className="text-[10px] text-slate-400">
+                        {label}
+                        {member.lifeGroups[0] ? ` • ${member.lifeGroups[0].name}` : ""}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold ${
+                          days === 0
+                            ? "bg-[#e5b454] text-[#090b10]"
+                            : "bg-white/10 text-[#e5b454]"
+                        }`}
+                      >
+                        {days === 0
+                          ? "Today!"
+                          : days === 1
+                            ? "Tomorrow"
+                            : `In ${days}d`}
+                      </span>
+                      {member.phone && (
+                        <a
+                          href={`tel:${member.phone}`}
+                          className="rounded-lg border border-white/10 bg-white/5 p-1.5 text-slate-300 hover:border-[#e5b454]/50 hover:text-[#e5b454]"
+                          title={`Call ${member.fullName}`}
+                        >
+                          <Phone className="h-3.5 w-3.5" />
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {canAccessAdmin && followUpCandidates.length > 0 && (
+            <div className="rounded-3xl border border-rose-500/30 bg-gradient-to-br from-[#241218] to-[#141821] p-4 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-rose-300">
+                  <AlertCircle className="h-4 w-4" />
+                  {lastTwoDates.length >= 2
+                    ? "Follow-Up Alert (Missed Last 2+ Services)"
+                    : "New Believer Follow-Up Alert"}
+                </h3>
+                <button
+                  onClick={() => onNavigate("members")}
+                  className="text-[11px] font-bold text-rose-300 hover:underline"
+                >
+                  Open Directory →
+                </button>
+              </div>
+              <p className="text-[11px] text-slate-400">
+                {lastTwoDates.length >= 2
+                  ? `Reach out and pray for these members who missed ${lastTwoDates[1]} and ${lastTwoDates[0]}.`
+                  : "Welcome and check in on these New Believers & First Timers."}
+              </p>
+              <div className="space-y-2">
+                {followUpCandidates.map((m) => {
+                  const leader = m.invitedByMembershipId
+                    ? memberById.get(m.invitedByMembershipId)
+                    : null;
+                  return (
+                    <div
+                      key={m.id}
+                      className="flex items-center justify-between gap-2 rounded-2xl border border-white/5 bg-[#0b0e15]/80 px-3.5 py-2.5"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="truncate text-xs font-bold text-white">
+                            {m.fullName}
+                          </p>
+                          <span className="rounded-full bg-rose-500/15 px-2 py-0.5 text-[9px] font-extrabold text-rose-300">
+                            {STATUS_LABELS[m.memberStatus] || m.memberStatus}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 truncate text-[10px] text-slate-400">
+                          {leader ? `Leader: ${leader.fullName}` : "Church Direct"}
+                          {m.phone ? ` • ${m.phone}` : ""}
+                        </p>
+                      </div>
+                      {m.phone ? (
+                        <a
+                          href={`tel:${m.phone}`}
+                          className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-rose-500/20 px-2.5 py-1.5 text-[10px] font-extrabold text-rose-200 hover:bg-rose-500/30"
+                        >
+                          <Phone className="h-3 w-3" />
+                          Call
+                        </a>
+                      ) : (
+                        <button
+                          onClick={() => onNavigate("members")}
+                          className="shrink-0 rounded-xl border border-white/10 px-2.5 py-1.5 text-[10px] font-bold text-slate-300 hover:border-rose-400/50"
+                        >
+                          View
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* CHURCH VISION, MISSION, GOALS & CORE VALUES */}
       {(hasIdentity || canManageChurch) && (
