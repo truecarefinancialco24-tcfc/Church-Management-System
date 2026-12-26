@@ -68,10 +68,10 @@ function buildVideoCallUrl(params: {
   const safeName = encodeURIComponent(params.userName || "Church Member");
 
   if (params.engine === "LOW_DATA") {
-    // VDO.Ninja Direct Turbo — auto-starts BOTH camera & mic immediately (zero lobby, full echo cancellation & global TURN relay for PH 4G/LTE!)
+    // VDO.Ninja Direct Turbo with &minipreview = Facebook Messenger layout (BIG remote video + SMALL corner self-camera!)
     const videoParam = params.audioOnly
       ? "&novideo&audiobitrate=64"
-      : "&quality=1&bitrate=650&audiobitrate=64";
+      : "&quality=1&bitrate=650&audiobitrate=64&minipreview";
     return `https://vdo.ninja/?room=${safeRoom}&label=${safeName}${videoParam}&autostart&aec=1&agc=1&denoise=1&showlist`;
   }
 

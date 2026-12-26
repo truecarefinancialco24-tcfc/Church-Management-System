@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import {
+  Banknote,
+  Calendar,
   Check,
   CheckCircle2,
   Clock,
@@ -13,14 +15,24 @@ import {
   KeyRound,
   Loader2,
   Lock,
+  Pencil,
   Plus,
   Printer,
   Receipt,
   ShieldCheck,
+  Trash2,
   Unlock,
   X,
   XCircle,
 } from "lucide-react";
+
+function getLocalTodayIso(): string {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
 import { downloadCsv } from "@/lib/csv";
 import {
   EXPENSE_CATEGORIES,
@@ -95,12 +107,52 @@ export function FinancesView({
   const [submittingGive, setSubmittingGive] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
 
+  // Personal / Cash Tithes & Offering form (Finance Team / Pastor)
+  const existingCashChannel = channels.find(
+    (c) => c.provider === "CASH" || c.label.toLowerCase().includes("cash")
+  );
+  const [cashFundId, setCashFundId] = useState(funds[0]?.id || "");
+  const [cashChannelId, setCashChannelId] = useState(
+    existingCashChannel?.id || "__CASH__"
+  );
+  const [cashDonorName, setCashDonorName] = useState("");
+  const [cashAmount, setCashAmount] = useState("");
+  const [cashDate, setCashDate] = useState(getLocalTodayIso);
+  const [cashNotes, setCashNotes] = useState("");
+  const [savingCash, setSavingCash] = useState(false);
+  const [cashFeedback, setCashFeedback] = useState<string | null>(null);
+  const [cashError, setCashError] = useState<string | null>(null);
+
+  // Edit / Delete Donation modal state
+  const [editingDonation, setEditingDonation] = useState<DonationItem | null>(null);
+  const [editDonDonor, setEditDonDonor] = useState("");
+  const [editDonAmount, setEditDonAmount] = useState("");
+  const [editDonFundId, setEditDonFundId] = useState("");
+  const [editDonChannelId, setEditDonChannelId] = useState("");
+  const [editDonDate, setEditDonDate] = useState("");
+  const [editDonRef, setEditDonRef] = useState("");
+  const [editDonNotes, setEditDonNotes] = useState("");
+  const [savingDonEdit, setSavingDonEdit] = useState(false);
+  const [deletingDonId, setDeletingDonId] = useState<string | null>(null);
+
   // Expense form
   const [expTitle, setExpTitle] = useState("");
   const [expCategory, setExpCategory] = useState<(typeof EXPENSE_CATEGORIES)[number]>("MINISTRY");
   const [expAmount, setExpAmount] = useState("");
+  const [expDate, setExpDate] = useState(getLocalTodayIso);
   const [expNotes, setExpNotes] = useState("");
   const [savingExp, setSavingExp] = useState(false);
+
+  // Edit / Delete Expense modal state
+  const [editingExpense, setEditingExpense] = useState<ExpenseItem | null>(null);
+  const [editExpTitle, setEditExpTitle] = useState("");
+  const [editExpCategory, setEditExpCategory] =
+    useState<(typeof EXPENSE_CATEGORIES)[number]>("MINISTRY");
+  const [editExpAmount, setEditExpAmount] = useState("");
+  const [editExpDate, setEditExpDate] = useState("");
+  const [editExpNotes, setEditExpNotes] = useState("");
+  const [savingExpEdit, setSavingExpEdit] = useState(false);
+  const [deletingExpId, setDeletingExpId] = useState<string | null>(null);
 
   // Verify queue state
   const [verifyingId, setVerifyingId] = useState<string | null>(null);
@@ -186,6 +238,145 @@ export function FinancesView({
     }
   }
 
+  async function handleAddCashOffering(e: React.FormEvent) {
+    e.preventDefault();
+    setSavingCash(true);
+    setCashFeedback(null);
+    setCashError(null);
+    try {
+      const res = await fetch(`/api/churches/${church.slug}/giving/donations`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fundId: cashFundId || funds[0]?.id,
+          channelId: cashChannelId || "__CASH__",
+          donorName: cashDonorName.trim() || "Personal / Cash Offering",
+          amount: parseFloat(cashAmount),
+          notes: cashNotes.trim() || undefined,
+          isInPersonCash: true,
+          receivedDate: cashDate || getLocalTodayIso(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setCashError(data.error || "Could not record offering.");
+      } else if (data.donation) {
+        const created: DonationItem = {
+          id: data.donation.id,
+          donorName: data.donation.donorName,
+          amount: data.donation.amount,
+          currency: data.donation.currency,
+          referenceNo: data.donation.referenceNo,
+          proofUrl: data.donation.proofUrl,
+          notes: data.donation.notes,
+          status: data.donation.status,
+          receiptNo: data.donation.receiptNo,
+          createdAt: data.donation.createdAt,
+          fundId: data.donation.fund.id,
+          fundName: data.donation.fund.name,
+          channelLabel: data.donation.channel.label,
+          membershipId: data.donation.membershipId,
+        };
+        const nextList = [created, ...donations].sort(
+          (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+        );
+        onDonationsChange(nextList);
+        setCashDonorName("");
+        setCashAmount("");
+        setCashNotes("");
+        setCashFeedback(
+          `Saved! ${formatCurrency(created.amount)} (${created.fundName}) received on ${formatDate(created.createdAt)}.`
+        );
+        setTimeout(() => setCashFeedback(null), 4000);
+      }
+    } finally {
+      setSavingCash(false);
+    }
+  }
+
+  function openEditDonation(d: DonationItem) {
+    setEditingDonation(d);
+    setEditDonDonor(d.donorName);
+    setEditDonAmount(String(d.amount));
+    setEditDonFundId(d.fundId);
+    const matchedCh = channels.find((c) => c.label === d.channelLabel);
+    setEditDonChannelId(matchedCh?.id || "");
+    setEditDonDate(d.createdAt.slice(0, 10));
+    setEditDonRef(d.referenceNo || "");
+    setEditDonNotes(d.notes || "");
+  }
+
+  async function handleSaveDonationEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingDonation) return;
+    setSavingDonEdit(true);
+    try {
+      const res = await fetch(`/api/churches/${church.slug}/giving/donations`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          donationId: editingDonation.id,
+          donorName: editDonDonor.trim(),
+          amount: parseFloat(editDonAmount),
+          fundId: editDonFundId || undefined,
+          channelId: editDonChannelId || undefined,
+          receivedDate: editDonDate || undefined,
+          referenceNo: editDonRef.trim() || null,
+          notes: editDonNotes.trim() || null,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.donation) {
+        const nextList = donations
+          .map((d) =>
+            d.id === editingDonation.id
+              ? {
+                  ...d,
+                  donorName: data.donation.donorName,
+                  amount: data.donation.amount,
+                  fundId: data.donation.fund.id,
+                  fundName: data.donation.fund.name,
+                  channelLabel: data.donation.channel.label,
+                  referenceNo: data.donation.referenceNo,
+                  notes: data.donation.notes,
+                  createdAt: data.donation.createdAt,
+                }
+              : d
+          )
+          .sort(
+            (a, b) =>
+              new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+          );
+        onDonationsChange(nextList);
+        setEditingDonation(null);
+      }
+    } finally {
+      setSavingDonEdit(false);
+    }
+  }
+
+  async function handleDeleteDonation(d: DonationItem) {
+    if (
+      !window.confirm(
+        `Delete giving record "${d.donorName}" (${formatCurrency(d.amount)})?`
+      )
+    ) {
+      return;
+    }
+    setDeletingDonId(d.id);
+    try {
+      const res = await fetch(
+        `/api/churches/${church.slug}/giving/donations?donationId=${encodeURIComponent(d.id)}`,
+        { method: "DELETE" }
+      );
+      if (res.ok) {
+        onDonationsChange(donations.filter((item) => item.id !== d.id));
+      }
+    } finally {
+      setDeletingDonId(null);
+    }
+  }
+
   async function handleAddExpense(e: React.FormEvent) {
     e.preventDefault();
     setSavingExp(true);
@@ -197,29 +388,113 @@ export function FinancesView({
           title: expTitle,
           category: expCategory,
           amount: parseFloat(expAmount),
+          expenseDate: expDate || getLocalTodayIso(),
           notes: expNotes || undefined,
         }),
       });
       const data = await res.json();
       if (res.ok && data.expense) {
-        onExpensesChange([
-          {
-            id: data.expense.id,
-            title: data.expense.title,
-            category: data.expense.category,
-            amount: data.expense.amount,
-            expenseDate: data.expense.expenseDate,
-            notes: data.expense.notes,
-            recordedByName: data.expense.recordedBy?.fullName ?? userName,
-          },
-          ...expenses,
-        ]);
+        const created: ExpenseItem = {
+          id: data.expense.id,
+          title: data.expense.title,
+          category: data.expense.category,
+          amount: data.expense.amount,
+          expenseDate: data.expense.expenseDate,
+          notes: data.expense.notes,
+          recordedByName: data.expense.recordedBy?.fullName ?? userName,
+        };
+        const nextList = [created, ...expenses].sort(
+          (a, b) =>
+            new Date(b.expenseDate).getTime() - new Date(a.expenseDate).getTime()
+        );
+        onExpensesChange(nextList);
         setExpTitle("");
         setExpAmount("");
         setExpNotes("");
       }
     } finally {
       setSavingExp(false);
+    }
+  }
+
+  function openEditExpense(ex: ExpenseItem) {
+    setEditingExpense(ex);
+    setEditExpTitle(ex.title);
+    setEditExpCategory(
+      (EXPENSE_CATEGORIES.includes(
+        ex.category as (typeof EXPENSE_CATEGORIES)[number]
+      )
+        ? ex.category
+        : "OTHERS") as (typeof EXPENSE_CATEGORIES)[number]
+    );
+    setEditExpAmount(String(ex.amount));
+    setEditExpDate(ex.expenseDate.slice(0, 10));
+    setEditExpNotes(ex.notes || "");
+  }
+
+  async function handleSaveExpenseEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingExpense) return;
+    setSavingExpEdit(true);
+    try {
+      const res = await fetch(`/api/churches/${church.slug}/giving/expenses`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          expenseId: editingExpense.id,
+          title: editExpTitle.trim(),
+          category: editExpCategory,
+          amount: parseFloat(editExpAmount),
+          expenseDate: editExpDate || undefined,
+          notes: editExpNotes.trim() || null,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.expense) {
+        const nextList = expenses
+          .map((item) =>
+            item.id === editingExpense.id
+              ? {
+                  ...item,
+                  title: data.expense.title,
+                  category: data.expense.category,
+                  amount: data.expense.amount,
+                  expenseDate: data.expense.expenseDate,
+                  notes: data.expense.notes,
+                }
+              : item
+          )
+          .sort(
+            (a, b) =>
+              new Date(b.expenseDate).getTime() - new Date(a.expenseDate).getTime()
+          );
+        onExpensesChange(nextList);
+        setEditingExpense(null);
+      }
+    } finally {
+      setSavingExpEdit(false);
+    }
+  }
+
+  async function handleDeleteExpense(ex: ExpenseItem) {
+    if (
+      !window.confirm(
+        `Delete expense "${ex.title}" (${formatCurrency(ex.amount)})?`
+      )
+    ) {
+      return;
+    }
+    setDeletingExpId(ex.id);
+    try {
+      const res = await fetch(
+        `/api/churches/${church.slug}/giving/expenses?expenseId=${encodeURIComponent(ex.id)}`,
+        { method: "DELETE" }
+      );
+      if (res.ok) {
+        onExpensesChange(expenses.filter((item) => item.id !== ex.id));
+      }
+    } finally {
+      setDeletingExpId(null);
     }
   }
 
@@ -706,9 +981,150 @@ export function FinancesView({
         )}
       </div>
 
-      {/* OVERVIEW: Weekly Bar Chart + Category Breakdown (Mockup Screen 8) */}
+      {/* OVERVIEW: Personal/Cash Entry + Weekly Bar Chart + Category Breakdown + Editable Ledger */}
       {subTab === "overview" && showTreasuryControls && (
         <div className="space-y-4">
+          {/* RECORD PERSONAL / CASH TITHES & OFFERING FORM */}
+          <form
+            onSubmit={handleAddCashOffering}
+            className="rounded-3xl border border-emerald-500/35 bg-gradient-to-b from-[#112019] to-[#141821] p-5 space-y-3 no-print"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="flex items-center gap-2 text-sm font-extrabold text-white">
+                <Banknote className="h-4 w-4 text-emerald-400" />
+                Record Personal / Cash Tithes &amp; Offering
+              </h3>
+              <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold text-emerald-300">
+                Auto-Verified Cash Record
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-400">
+              Para sa tanang personal / cash nga tithes ug offerings sa church service. Butangi ug petsa kung kanus-a nadawat — pwede usab ma-edit anytime sa ubos.
+            </p>
+
+            {cashFeedback && (
+              <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-2 text-xs font-bold text-emerald-200">
+                {cashFeedback}
+              </div>
+            )}
+            {cashError && (
+              <div className="rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-2 text-xs font-bold text-rose-200">
+                {cashError}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  <Calendar className="h-3 w-3 text-[#e5b454]" />
+                  Date Received (Petsa Nadawat) *
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={cashDate}
+                  onChange={(e) => setCashDate(e.target.value)}
+                  className="w-full rounded-xl border border-white/15 bg-[#0b0e15] px-3 py-2.5 text-xs font-bold text-white outline-none focus:border-[#e5b454]"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Fund / Category *
+                </label>
+                <select
+                  value={cashFundId}
+                  onChange={(e) => setCashFundId(e.target.value)}
+                  className="w-full rounded-xl border border-white/15 bg-[#0b0e15] px-3 py-2.5 text-xs font-bold text-white outline-none focus:border-[#e5b454]"
+                >
+                  {funds.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Giver Name / Offering Label *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={cashDonorName}
+                  onChange={(e) => setCashDonorName(e.target.value)}
+                  placeholder="e.g., Sunday Cash Offering / Member Name"
+                  className="w-full rounded-xl border border-white/15 bg-[#0b0e15] px-3 py-2.5 text-xs text-white outline-none focus:border-[#e5b454]"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Amount Received (PHP) *
+                </label>
+                <input
+                  type="number"
+                  required
+                  min="1"
+                  step="0.01"
+                  value={cashAmount}
+                  onChange={(e) => setCashAmount(e.target.value)}
+                  placeholder="0.00"
+                  className="w-full rounded-xl border border-white/15 bg-[#0b0e15] px-3 py-2.5 text-sm font-extrabold text-emerald-300 outline-none focus:border-[#e5b454]"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Receiving Method
+                </label>
+                <select
+                  value={cashChannelId}
+                  onChange={(e) => setCashChannelId(e.target.value)}
+                  className="w-full rounded-xl border border-white/15 bg-[#0b0e15] px-3 py-2.5 text-xs text-white outline-none focus:border-[#e5b454]"
+                >
+                  {!existingCashChannel && (
+                    <option value="__CASH__">💵 Cash / In-Person Offering</option>
+                  )}
+                  {channels.map((ch) => (
+                    <option key={ch.id} value={ch.id}>
+                      {ch.provider === "CASH" ? "💵 " : ""}
+                      {ch.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Notes (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={cashNotes}
+                  onChange={(e) => setCashNotes(e.target.value)}
+                  placeholder="e.g., 1st Service Basket, Envelope #5"
+                  className="w-full rounded-xl border border-white/15 bg-[#0b0e15] px-3 py-2.5 text-xs text-white outline-none focus:border-[#e5b454]"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={savingCash || funds.length === 0}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-500 to-emerald-400 py-3 text-xs font-extrabold text-[#06130d] shadow-md hover:brightness-110 disabled:opacity-50"
+            >
+              {savingCash ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Plus className="h-4 w-4" />
+              )}
+              Save Personal / Cash Tithe &amp; Offering
+            </button>
+          </form>
+
           <div className="rounded-3xl border border-white/10 bg-[#141821] p-5">
             <p className="mb-4 text-xs font-bold uppercase tracking-wider text-slate-400">
               Weekly Giving Trend (Last 5 Weeks)
@@ -757,6 +1173,109 @@ export function FinancesView({
                 </div>
               );
             })}
+          </div>
+
+          {/* EDITABLE TITHES & OFFERINGS LEDGER */}
+          <div className="rounded-3xl border border-white/10 bg-[#141821] p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-bold uppercase tracking-wider text-slate-300">
+                Tithes &amp; Offerings Records ({donations.length})
+              </p>
+              <span className="text-[10px] text-slate-400">
+                Tap ✏️ to edit amount or date
+              </span>
+            </div>
+
+            {donations.length === 0 ? (
+              <p className="rounded-2xl border border-dashed border-white/10 py-6 text-center text-xs text-slate-400">
+                No tithes or offerings recorded yet. Use the form above to add personal/cash offerings.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {donations.map((d) => (
+                  <div
+                    key={d.id}
+                    className="rounded-2xl border border-white/10 bg-[#0d1017] p-3.5 space-y-1.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-extrabold text-white">
+                          {d.donorName}
+                        </p>
+                        <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-400">
+                          <span className="font-bold text-[#e5b454]">
+                            {d.fundName}
+                          </span>
+                          <span>• {d.channelLabel}</span>
+                          <span className="inline-flex items-center gap-1 text-emerald-300">
+                            <Calendar className="h-3 w-3" />
+                            Received: {formatDate(d.createdAt)}
+                          </span>
+                        </p>
+                        {d.notes && (
+                          <p className="mt-0.5 text-[11px] italic text-slate-400">
+                            &ldquo;{d.notes}&rdquo;
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="flex shrink-0 flex-col items-end gap-1.5">
+                        <span className="font-mono text-sm font-extrabold text-emerald-400">
+                          +{formatCurrency(d.amount)}
+                        </span>
+                        <div className="flex items-center gap-1 no-print">
+                          <button
+                            type="button"
+                            onClick={() => openEditDonation(d)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2 py-1 text-[10px] font-bold text-slate-200 hover:border-[#e5b454] hover:text-[#e5b454]"
+                            title="Edit tithe / offering"
+                          >
+                            <Pencil className="h-3 w-3" />
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            disabled={deletingDonId === d.id}
+                            onClick={() => handleDeleteDonation(d)}
+                            className="inline-flex items-center rounded-lg border border-rose-500/30 bg-rose-500/10 p-1 text-rose-300 hover:bg-rose-500/20 disabled:opacity-50"
+                            title="Delete record"
+                          >
+                            {deletingDonId === d.id ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <Trash2 className="h-3 w-3" />
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                      {d.status === "VERIFIED" ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-400">
+                          <CheckCircle2 className="h-2.5 w-2.5" />
+                          {d.receiptNo || "Verified"}
+                        </span>
+                      ) : d.status === "REJECTED" ? (
+                        <span className="rounded-full bg-rose-500/15 px-2 py-0.5 text-[10px] font-bold text-rose-400">
+                          Rejected
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-300">
+                          <Clock className="h-2.5 w-2.5" />
+                          Pending Verification
+                        </span>
+                      )}
+                      {d.referenceNo && (
+                        <span className="font-mono text-[10px] text-slate-500">
+                          Ref: {d.referenceNo}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -901,7 +1420,7 @@ export function FinancesView({
         <div className="space-y-4">
           <form
             onSubmit={handleAddExpense}
-            className="rounded-3xl border border-white/10 bg-[#141821] p-5 space-y-3"
+            className="rounded-3xl border border-white/10 bg-[#141821] p-5 space-y-3 no-print"
           >
             <h3 className="flex items-center gap-1.5 text-sm font-bold text-white">
               <Plus className="h-4 w-4 text-rose-400" /> Record Church Expense
@@ -911,69 +1430,135 @@ export function FinancesView({
               required
               value={expTitle}
               onChange={(e) => setExpTitle(e.target.value)}
-              placeholder="Expense description (e.g., Sound System Cables)"
+              placeholder="Expense description (e.g., Sound System Cables, Electric Bill)"
               className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#e5b454]"
             />
-            <div className="grid grid-cols-2 gap-2.5">
-              <select
-                value={expCategory}
-                onChange={(e) =>
-                  setExpCategory(
-                    e.target.value as (typeof EXPENSE_CATEGORIES)[number]
-                  )
-                }
-                className="rounded-xl border border-white/10 bg-[#0b0e15] px-3 py-2.5 text-xs text-white"
-              >
-                {EXPENSE_CATEGORIES.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-              <input
-                type="number"
-                required
-                min="1"
-                step="0.01"
-                value={expAmount}
-                onChange={(e) => setExpAmount(e.target.value)}
-                placeholder="Amount (PHP)"
-                className="rounded-xl border border-white/10 bg-[#0b0e15] px-3 py-2.5 text-sm font-bold text-white outline-none"
-              />
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+              <div>
+                <label className="mb-1 flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  <Calendar className="h-3 w-3 text-rose-400" />
+                  Date Spent (Petsa Nagasto) *
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={expDate}
+                  onChange={(e) => setExpDate(e.target.value)}
+                  className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3 py-2.5 text-xs font-bold text-white outline-none focus:border-[#e5b454]"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Category
+                </label>
+                <select
+                  value={expCategory}
+                  onChange={(e) =>
+                    setExpCategory(
+                      e.target.value as (typeof EXPENSE_CATEGORIES)[number]
+                    )
+                  }
+                  className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3 py-2.5 text-xs text-white"
+                >
+                  {EXPENSE_CATEGORIES.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Amount (PHP) *
+                </label>
+                <input
+                  type="number"
+                  required
+                  min="1"
+                  step="0.01"
+                  value={expAmount}
+                  onChange={(e) => setExpAmount(e.target.value)}
+                  placeholder="0.00"
+                  className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3 py-2.5 text-sm font-bold text-white outline-none focus:border-[#e5b454]"
+                />
+              </div>
             </div>
             <input
               type="text"
               value={expNotes}
               onChange={(e) => setExpNotes(e.target.value)}
-              placeholder="Notes (optional)"
-              className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3.5 py-2 text-xs text-white outline-none"
+              placeholder="Notes / Official Receipt No. (optional)"
+              className="w-full rounded-xl border border-white/10 bg-[#0b0e15] px-3.5 py-2 text-xs text-white outline-none focus:border-[#e5b454]"
             />
             <button
               type="submit"
               disabled={savingExp}
-              className="w-full rounded-xl bg-rose-600 py-2.5 text-xs font-extrabold text-white hover:bg-rose-500"
+              className="w-full rounded-xl bg-rose-600 py-2.5 text-xs font-extrabold text-white hover:bg-rose-500 disabled:opacity-50"
             >
               {savingExp ? "Saving..." : "Record Expense"}
             </button>
           </form>
 
           <div className="space-y-2">
-            {expenses.map((ex) => (
-              <div
-                key={ex.id}
-                className="flex items-center justify-between rounded-2xl border border-white/10 bg-[#141821] p-4"
-              >
-                <div>
-                  <p className="text-sm font-bold text-white">{ex.title}</p>
-                  <p className="text-[11px] text-slate-400">
-                    {ex.category} • {formatDate(ex.expenseDate)}
-                  </p>
+            {expenses.length === 0 ? (
+              <p className="rounded-2xl border border-dashed border-white/10 py-6 text-center text-xs text-slate-400">
+                No expenses recorded yet.
+              </p>
+            ) : (
+              expenses.map((ex) => (
+                <div
+                  key={ex.id}
+                  className="flex items-start justify-between gap-3 rounded-2xl border border-white/10 bg-[#141821] p-4"
+                >
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-white">{ex.title}</p>
+                    <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-slate-400">
+                      <span className="font-semibold text-slate-300">
+                        {ex.category}
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-rose-300">
+                        <Calendar className="h-3 w-3" />
+                        Spent: {formatDate(ex.expenseDate)}
+                      </span>
+                    </p>
+                    {ex.notes && (
+                      <p className="mt-0.5 text-[11px] italic text-slate-400">
+                        &ldquo;{ex.notes}&rdquo;
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex shrink-0 flex-col items-end gap-1.5">
+                    <span className="font-mono text-sm font-extrabold text-rose-400">
+                      -{formatCurrency(ex.amount)}
+                    </span>
+                    <div className="flex items-center gap-1 no-print">
+                      <button
+                        type="button"
+                        onClick={() => openEditExpense(ex)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2 py-1 text-[10px] font-bold text-slate-200 hover:border-[#e5b454] hover:text-[#e5b454]"
+                        title="Edit expense"
+                      >
+                        <Pencil className="h-3 w-3" />
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        disabled={deletingExpId === ex.id}
+                        onClick={() => handleDeleteExpense(ex)}
+                        className="inline-flex items-center rounded-lg border border-rose-500/30 bg-rose-500/10 p-1 text-rose-300 hover:bg-rose-500/20 disabled:opacity-50"
+                        title="Delete expense"
+                      >
+                        {deletingExpId === ex.id ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <Trash2 className="h-3 w-3" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
                 </div>
-                <span className="font-mono text-sm font-extrabold text-rose-400">
-                  -{formatCurrency(ex.amount)}
-                </span>
-              </div>
-            ))}
+              ))
+            )}
           </div>
         </div>
       )}
@@ -986,7 +1571,7 @@ export function FinancesView({
               key={d.id}
               className="rounded-2xl border border-white/10 bg-[#141821] p-4 space-y-2"
             >
-              <div className="flex items-center justify-between">
+              <div className="flex items-start justify-between gap-2">
                 <div>
                   <p className="text-sm font-extrabold text-white">
                     {formatCurrency(d.amount)} •{" "}
@@ -996,20 +1581,34 @@ export function FinancesView({
                     {d.donorName} via {d.channelLabel}
                     {d.referenceNo ? ` • Ref: ${d.referenceNo}` : ""}
                   </p>
+                  <p className="mt-0.5 inline-flex items-center gap-1 text-[11px] text-emerald-300">
+                    <Calendar className="h-3 w-3" />
+                    Received: {formatDate(d.createdAt)}
+                  </p>
                 </div>
-                {d.status === "VERIFIED" ? (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold text-emerald-400">
-                    <CheckCircle2 className="h-3 w-3" /> {d.receiptNo || "Verified"}
-                  </span>
-                ) : d.status === "REJECTED" ? (
-                  <span className="rounded-full bg-rose-500/15 px-2.5 py-0.5 text-[10px] font-bold text-rose-400">
-                    Rejected
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-bold text-amber-300">
-                    <Clock className="h-3 w-3" /> Pending
-                  </span>
-                )}
+                <div className="flex flex-col items-end gap-1.5">
+                  {d.status === "VERIFIED" ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold text-emerald-400">
+                      <CheckCircle2 className="h-3 w-3" /> {d.receiptNo || "Verified"}
+                    </span>
+                  ) : d.status === "REJECTED" ? (
+                    <span className="rounded-full bg-rose-500/15 px-2.5 py-0.5 text-[10px] font-bold text-rose-400">
+                      Rejected
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-bold text-amber-300">
+                      <Clock className="h-3 w-3" /> Pending
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => openEditDonation(d)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2 py-1 text-[10px] font-bold text-slate-200 hover:border-[#e5b454] hover:text-[#e5b454]"
+                  >
+                    <Pencil className="h-3 w-3" />
+                    Edit
+                  </button>
+                </div>
               </div>
 
               {d.status === "PENDING" && (
@@ -1032,6 +1631,253 @@ export function FinancesView({
               )}
             </div>
           ))}
+        </div>
+      )}
+
+      {/* EDIT TITHE / OFFERING MODAL */}
+      {editingDonation && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+          <form
+            onSubmit={handleSaveDonationEdit}
+            className="w-full max-w-md space-y-3 rounded-3xl border border-[#e5b454]/40 bg-[#121620] p-6"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="flex items-center gap-2 text-base font-extrabold text-white">
+                <Pencil className="h-4 w-4 text-[#e5b454]" />
+                Edit Tithe / Offering
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingDonation(null)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-white/10"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
+                  Date Received *
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={editDonDate}
+                  onChange={(e) => setEditDonDate(e.target.value)}
+                  className="w-full rounded-xl border border-white/15 bg-[#0b0e15] px-3 py-2 text-xs font-bold text-white outline-none focus:border-[#e5b454]"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
+                  Amount (PHP) *
+                </label>
+                <input
+                  type="number"
+                  required
+                  min="1"
+                  step="0.01"
+                  value={editDonAmount}
+                  onChange={(e) => setEditDonAmount(e.target.value)}
+                  className="w-full rounded-xl border border-white/15 bg-[#0b0e15] px-3 py-2 text-sm font-extrabold text-emerald-300 outline-none focus:border-[#e5b454]"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
+                Giver Name / Offering Label *
+              </label>
+              <input
+                type="text"
+                required
+                value={editDonDonor}
+                onChange={(e) => setEditDonDonor(e.target.value)}
+                className="w-full rounded-xl border border-white/15 bg-[#0b0e15] px-3 py-2 text-xs text-white outline-none focus:border-[#e5b454]"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
+                  Fund / Category
+                </label>
+                <select
+                  value={editDonFundId}
+                  onChange={(e) => setEditDonFundId(e.target.value)}
+                  className="w-full rounded-xl border border-white/15 bg-[#0b0e15] px-3 py-2 text-xs text-white"
+                >
+                  {funds.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
+                  Method
+                </label>
+                <select
+                  value={editDonChannelId}
+                  onChange={(e) => setEditDonChannelId(e.target.value)}
+                  className="w-full rounded-xl border border-white/15 bg-[#0b0e15] px-3 py-2 text-xs text-white"
+                >
+                  <option value="">Keep ({editingDonation.channelLabel})</option>
+                  {!existingCashChannel && (
+                    <option value="__CASH__">💵 Cash / In-Person Offering</option>
+                  )}
+                  {channels.map((ch) => (
+                    <option key={ch.id} value={ch.id}>
+                      {ch.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
+                  Ref No. (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={editDonRef}
+                  onChange={(e) => setEditDonRef(e.target.value)}
+                  className="w-full rounded-xl border border-white/15 bg-[#0b0e15] px-3 py-2 font-mono text-xs text-white outline-none focus:border-[#e5b454]"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
+                  Notes (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={editDonNotes}
+                  onChange={(e) => setEditDonNotes(e.target.value)}
+                  className="w-full rounded-xl border border-white/15 bg-[#0b0e15] px-3 py-2 text-xs text-white outline-none focus:border-[#e5b454]"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={savingDonEdit}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#e5b454] py-3 text-sm font-extrabold text-[#090b10] disabled:opacity-50"
+            >
+              {savingDonEdit && <Loader2 className="h-4 w-4 animate-spin" />}
+              Save Changes
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* EDIT EXPENSE MODAL */}
+      {editingExpense && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+          <form
+            onSubmit={handleSaveExpenseEdit}
+            className="w-full max-w-md space-y-3 rounded-3xl border border-rose-500/40 bg-[#121620] p-6"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="flex items-center gap-2 text-base font-extrabold text-white">
+                <Pencil className="h-4 w-4 text-rose-400" />
+                Edit Church Expense
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingExpense(null)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-white/10"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
+                Expense Description *
+              </label>
+              <input
+                type="text"
+                required
+                value={editExpTitle}
+                onChange={(e) => setEditExpTitle(e.target.value)}
+                className="w-full rounded-xl border border-white/15 bg-[#0b0e15] px-3 py-2 text-xs text-white outline-none focus:border-[#e5b454]"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
+                  Date Spent *
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={editExpDate}
+                  onChange={(e) => setEditExpDate(e.target.value)}
+                  className="w-full rounded-xl border border-white/15 bg-[#0b0e15] px-3 py-2 text-xs font-bold text-white outline-none focus:border-[#e5b454]"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
+                  Amount (PHP) *
+                </label>
+                <input
+                  type="number"
+                  required
+                  min="1"
+                  step="0.01"
+                  value={editExpAmount}
+                  onChange={(e) => setEditExpAmount(e.target.value)}
+                  className="w-full rounded-xl border border-white/15 bg-[#0b0e15] px-3 py-2 text-sm font-extrabold text-rose-300 outline-none focus:border-[#e5b454]"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
+                Category
+              </label>
+              <select
+                value={editExpCategory}
+                onChange={(e) =>
+                  setEditExpCategory(
+                    e.target.value as (typeof EXPENSE_CATEGORIES)[number]
+                  )
+                }
+                className="w-full rounded-xl border border-white/15 bg-[#0b0e15] px-3 py-2 text-xs text-white"
+              >
+                {EXPENSE_CATEGORIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
+                Notes (Optional)
+              </label>
+              <input
+                type="text"
+                value={editExpNotes}
+                onChange={(e) => setEditExpNotes(e.target.value)}
+                className="w-full rounded-xl border border-white/15 bg-[#0b0e15] px-3 py-2 text-xs text-white outline-none focus:border-[#e5b454]"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={savingExpEdit}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-rose-600 py-3 text-sm font-extrabold text-white hover:bg-rose-500 disabled:opacity-50"
+            >
+              {savingExpEdit && <Loader2 className="h-4 w-4 animate-spin" />}
+              Save Expense Changes
+            </button>
+          </form>
         </div>
       )}
     </div>

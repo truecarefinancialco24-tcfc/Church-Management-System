@@ -103,6 +103,7 @@ export function formatDisplayEmail(email?: string | null): string {
 }
 
 export const PROVIDER_LABELS: Record<string, string> = {
+  CASH: "Cash / In-Person",
   GCASH: "GCash (Direct)",
   MAYA: "Maya (Direct)",
   QRPH: "QR Ph (Direct)",
