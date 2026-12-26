@@ -110,6 +110,7 @@ model Church {
   memberWarnings     MemberWarning[]
   chatRooms          ChatRoom[]
   videoMeetings      VideoMeeting[]
+  callSignals        CallSignal[]
   auditLogs          AuditLog[]
 }
 
@@ -614,16 +615,45 @@ model ChatRoomMember {
 }
 
 model ChatMessage {
-  id        String   @id @default(cuid())
-  roomId    String
-  senderId  String
-  content   String
-  createdAt DateTime @default(now())
+  id             String   @id @default(cuid())
+  roomId         String
+  senderId       String
+  content        String
+  imageUrl       String?
+  replyToId      String?
+  replyToSnippet String?
+  // JSON map: { [userId]: "👍" | "❤️" | "😂" | "😮" | "🙏" }
+  reactions      String   @default("{}")
+  isDeleted      Boolean  @default(false)
+  createdAt      DateTime @default(now())
 
   room   ChatRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
   sender User     @relation(fields: [senderId], references: [id], onDelete: Cascade)
 
   @@index([roomId, createdAt])
+}
+
+model CallSignal {
+  id              String   @id @default(cuid())
+  churchId        String
+  chatRoomId      String?
+  callerId        String
+  callerName      String
+  callerAvatarUrl String?
+  calleeId        String?
+  roomTitle       String
+  videoRoomCode   String
+  // VIDEO | AUDIO
+  callType        String   @default("VIDEO")
+  // RINGING | ACCEPTED | DECLINED | ENDED | MISSED
+  status          String   @default("RINGING")
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  church Church @relation(fields: [churchId], references: [id], onDelete: Cascade)
+
+  @@index([churchId, status, createdAt])
+  @@index([calleeId, status, createdAt])
 }
 
 model VideoMeeting {

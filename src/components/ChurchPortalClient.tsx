@@ -63,6 +63,10 @@ import { MessagesView } from "./church-app/MessagesView";
 import { VideoCallsView } from "./church-app/VideoCallsView";
 import { InstallAppBanner } from "./church-app/InstallAppBanner";
 import {
+  ActiveOutgoingCall,
+  IncomingCallOverlay,
+} from "./church-app/IncomingCallOverlay";
+import {
   AnnouncementItem,
   AppScreen,
   AttendanceItem,
@@ -198,7 +202,11 @@ export function ChurchPortalClient({
   const [quickVideoRoom, setQuickVideoRoom] = useState<{
     roomCode: string;
     title: string;
+    audioOnly?: boolean;
   } | null>(null);
+  const [outgoingCall, setOutgoingCall] = useState<ActiveOutgoingCall | null>(
+    null
+  );
 
   const planTier = normalizePlanTier(church.planTier);
   const activePlan = getPlan(planTier);
@@ -1005,11 +1013,13 @@ export function ChurchPortalClient({
                 churchSlug={church.slug}
                 primaryColor={church.primaryColor}
                 currentUserId={user?.id ?? null}
+                canModerate={permissions.canAccessAdmin}
                 members={members}
                 initialRooms={initialChatRooms}
                 initialTargetUserId={chatTargetUserId}
                 onClearTargetUser={() => setChatTargetUserId(null)}
-                onStartVideoCall={(room) => {
+                onStartRingingCall={(call, room) => {
+                  setOutgoingCall(call);
                   setQuickVideoRoom(room);
                   setScreen("video");
                 }}
@@ -1259,6 +1269,20 @@ export function ChurchPortalClient({
           </main>
         </div>
       </div>
+
+      {/* Global Real-Time Incoming Ringing Video/Voice Call Overlay */}
+      {membership && membership.memberStatus !== "PENDING_APPROVAL" && (
+        <IncomingCallOverlay
+          churchSlug={church.slug}
+          enabled={Boolean(user && membership)}
+          outgoingCall={outgoingCall}
+          onOutgoingCallChange={setOutgoingCall}
+          onAcceptCall={(room) => {
+            setQuickVideoRoom(room);
+            setScreen("video");
+          }}
+        />
+      )}
 
       {/* Mobile 5-Tab Bottom Navigation Bar */}
       <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-[#0d1017]/95 backdrop-blur-md lg:hidden">

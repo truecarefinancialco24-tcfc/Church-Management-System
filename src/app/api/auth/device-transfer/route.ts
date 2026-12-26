@@ -1,8 +1,15 @@
-import crypto from "crypto";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { createSession, getCurrentUser } from "@/lib/auth";
 import { hashOtpCode } from "@/lib/mailer";
+
+export const dynamic = "force-dynamic";
+
+function generateRandomHexToken(byteLen = 24): string {
+  const bytes = new Uint8Array(byteLen);
+  globalThis.crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
 
 /**
  * POST /api/auth/device-transfer
@@ -13,10 +20,13 @@ export async function POST(request: Request) {
   try {
     const user = await getCurrentUser();
     if (!user) {
-      return NextResponse.json({ error: "Please sign in first." }, { status: 401 });
+      return NextResponse.json(
+        { error: "Session not found. Please refresh the page or sign in again." },
+        { status: 401 }
+      );
     }
 
-    const token = crypto.randomBytes(24).toString("hex");
+    const token = generateRandomHexToken(24);
     const tokenHash = await hashOtpCode("DEVICE_TRANSFER", token);
     const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
 
@@ -50,12 +60,12 @@ export async function POST(request: Request) {
         transferUrl,
         expiresMinutes: 10,
       },
-      { headers: { "Cache-Control": "no-store" } }
+      { headers: { "Cache-Control": "no-store, max-age=0" } }
     );
   } catch (error) {
     console.error("Create device transfer error:", error);
     return NextResponse.json(
-      { error: "Failed to generate device sign-in link." },
+      { error: "Could not generate QR link right now. Please try again." },
       { status: 500 }
     );
   }

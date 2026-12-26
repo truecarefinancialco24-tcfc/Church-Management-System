@@ -103,17 +103,30 @@ export function MoreView({
   );
   const [generatingTransfer, setGeneratingTransfer] = useState(false);
   const [transferLink, setTransferLink] = useState<string | null>(null);
+  const [transferError, setTransferError] = useState<string | null>(null);
   const [copiedTransfer, setCopiedTransfer] = useState(false);
 
   async function handleGenerateDeviceTransfer() {
     setGeneratingTransfer(true);
     setCopiedTransfer(false);
+    setTransferError(null);
     try {
-      const res = await fetch("/api/auth/device-transfer", { method: "POST" });
-      const data = await res.json();
+      const res = await fetch("/api/auth/device-transfer", {
+        method: "POST",
+        credentials: "include",
+        cache: "no-store",
+      });
+      const data = await res.json().catch(() => ({}));
       if (res.ok && data.transferUrl) {
         setTransferLink(data.transferUrl);
+      } else {
+        setTransferError(
+          data.error ||
+            "Could not generate QR link. Please refresh the page and try again."
+        );
       }
+    } catch {
+      setTransferError("Network error. Please check your internet and try again.");
     } finally {
       setGeneratingTransfer(false);
     }
@@ -702,6 +715,12 @@ export function MoreView({
                   </p>
                 </div>
               </div>
+
+              {transferError && (
+                <div className="rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-2 text-xs text-rose-200">
+                  {transferError}
+                </div>
+              )}
 
               {!transferLink ? (
                 <button

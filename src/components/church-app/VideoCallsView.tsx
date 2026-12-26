@@ -28,7 +28,11 @@ interface VideoCallsViewProps {
   currentUserName: string;
   canModerate: boolean;
   meetings: VideoMeetingItem[];
-  quickJoinRoom?: { roomCode: string; title: string } | null;
+  quickJoinRoom?: {
+    roomCode: string;
+    title: string;
+    audioOnly?: boolean;
+  } | null;
   onClearQuickJoin?: () => void;
   onMeetingsChange: (next: VideoMeetingItem[]) => void;
 }
@@ -106,7 +110,7 @@ export function VideoCallsView({
         title: quickJoinRoom.title,
       });
       setEngine("SFU");
-      setAudioOnly(false);
+      setAudioOnly(Boolean(quickJoinRoom.audioOnly));
       onClearQuickJoin?.();
     }
   }, [quickJoinRoom, onClearQuickJoin]);

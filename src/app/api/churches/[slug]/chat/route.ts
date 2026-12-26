@@ -51,29 +51,32 @@ export async function GET(
     take: 50,
   });
 
-  return NextResponse.json({
-    rooms: rooms.map((r) => ({
-      id: r.id,
-      kind: r.kind,
-      name: r.name,
-      createdById: r.createdById,
-      updatedAt: r.updatedAt.toISOString(),
-      members: r.members.map((m) => ({
-        userId: m.userId,
-        fullName: m.user.fullName,
-        avatarUrl: m.user.avatarUrl,
+  return NextResponse.json(
+    {
+      rooms: rooms.map((r) => ({
+        id: r.id,
+        kind: r.kind,
+        name: r.name,
+        createdById: r.createdById,
+        updatedAt: r.updatedAt.toISOString(),
+        members: r.members.map((m) => ({
+          userId: m.userId,
+          fullName: m.user.fullName,
+          avatarUrl: m.user.avatarUrl,
+        })),
+        lastMessage: r.messages[0]
+          ? {
+              id: r.messages[0].id,
+              senderId: r.messages[0].senderId,
+              senderName: r.messages[0].sender.fullName,
+              content: r.messages[0].content,
+              createdAt: r.messages[0].createdAt.toISOString(),
+            }
+          : null,
       })),
-      lastMessage: r.messages[0]
-        ? {
-            id: r.messages[0].id,
-            senderId: r.messages[0].senderId,
-            senderName: r.messages[0].sender.fullName,
-            content: r.messages[0].content,
-            createdAt: r.messages[0].createdAt.toISOString(),
-          }
-        : null,
-    })),
-  });
+    },
+    { headers: { "Cache-Control": "no-store, max-age=0" } }
+  );
 }
 
 export async function POST(
@@ -276,6 +279,60 @@ export async function POST(
     console.error("Create chat room error:", error);
     return NextResponse.json(
       { error: "Failed to start chat." },
+      { status: 500 }
+    );
+  }
+}
+
+/**
+ * DELETE /api/churches/[slug]/chat?roomId=...
+ * Leaves a group chat or removes/deletes a conversation cleanly.
+ */
+export async function DELETE(
+  request: Request,
+  context: { params: Promise<{ slug: string }> }
+) {
+  try {
+    const { slug } = await context.params;
+    const church = await getChurchBySlug(slug);
+    if (!church) {
+      return NextResponse.json({ error: "Church not found." }, { status: 404 });
+    }
+
+    const user = await getCurrentUser();
+    if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+    const { searchParams } = new URL(request.url);
+    const roomId = searchParams.get("roomId");
+    if (!roomId) {
+      return NextResponse.json({ error: "Missing roomId" }, { status: 400 });
+    }
+
+    const room = await prisma.chatRoom.findFirst({
+      where: {
+        id: roomId,
+        churchId: church.id,
+        members: { some: { userId: user.id } },
+      },
+      include: { _count: { select: { members: true } } },
+    });
+    if (!room) {
+      return NextResponse.json({ error: "Chat not found." }, { status: 404 });
+    }
+
+    if (room.kind === "DIRECT" || room.createdById === user.id || room._count.members <= 1) {
+      await prisma.chatRoom.delete({ where: { id: room.id } });
+    } else {
+      await prisma.chatRoomMember.deleteMany({
+        where: { roomId: room.id, userId: user.id },
+      });
+    }
+
+    return NextResponse.json({ ok: true });
+  } catch (error) {
+    console.error("Delete chat room error:", error);
+    return NextResponse.json(
+      { error: "Failed to remove conversation." },
       { status: 500 }
     );
   }

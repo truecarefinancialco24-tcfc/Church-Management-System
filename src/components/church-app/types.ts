@@ -340,6 +340,11 @@ export interface ChatMessageItem {
   senderName: string;
   senderAvatarUrl: string | null;
   content: string;
+  imageUrl?: string | null;
+  replyToId?: string | null;
+  replyToSnippet?: string | null;
+  reactions?: Record<string, string>;
+  isDeleted?: boolean;
   createdAt: string;
 }
 
